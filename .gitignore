@@ -25,3 +25,6 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 .DS_Store
+
+# Colab bundle: holds competition data (scripts/make_colab_bundle.py rebuilds it)
+colab/bundle.zip
