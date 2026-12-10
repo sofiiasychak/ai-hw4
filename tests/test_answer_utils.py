@@ -135,3 +135,15 @@ def test_train_gold_answers_are_canonical_and_typical_errors_parse():
 )
 def test_majority_vote(answers, expected):
     assert majority_vote(answers) == expected
+
+
+@pytest.mark.parametrize("answers, prefer, expected", [
+    (["5", "7", "7", "5"], "5", ("5", 0.5)),          # tie -> the greedy answer
+    (["5", "7", "7", "5"], "7", ("7", 0.5)),
+    (["5", "7", "7", "5"], "9", ("5", 0.5)),          # greedy answer not tied -> first seen
+    (["5", "7", "7", "8"], "5", ("7", 0.5)),          # no tie: the majority wins over the greedy answer
+    (["0,5", "1/2", "0.5"], "1/2", ("0.5", 2 / 3)),   # 0,5 = 0.5 after normalize; 1/2 is another form
+    ([None, None], "3", (None, 0.0)),
+])
+def test_majority_vote_tie_break(answers, prefer, expected):
+    assert majority_vote(answers, prefer=prefer) == expected

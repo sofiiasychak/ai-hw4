@@ -92,17 +92,22 @@ def is_correct(pred, gold) -> bool:
     return pred is not None and normalize(pred) == normalize(gold)
 
 
-def majority_vote(answers) -> tuple[str | None, float]:
+def majority_vote(answers, prefer=None) -> tuple[str | None, float]:
     """Self-consistency vote over sampled answers.
 
     Answers are normalized first, so "0,50" and "0.5" count as the same vote; None (no answer) never wins.
-    Ties go to the answer seen first. Returns (answer, its share of all samples).
+    A tie goes to `prefer` (e.g. the greedy answer) when it is one of the tied answers, otherwise to the answer
+    seen first. Returns (answer, its share of all samples).
     """
     votes = [a for a in (normalize(x) for x in answers) if a is not None]
     if not votes:
         return None, 0.0
-    answer, count = Counter(votes).most_common(1)[0]
-    return answer, count / len(answers)
+    counts = Counter(votes)  # insertion order = order first seen
+    top = max(counts.values())
+    tied = [a for a, c in counts.items() if c == top]
+    preferred = normalize(prefer) if prefer is not None else None
+    answer = preferred if preferred in tied else tied[0]
+    return answer, top / len(answers)
 
 
 def parse_list(cell) -> list[str]:
