@@ -80,3 +80,13 @@ def test_top_misconceptions(res):
     top = top_misconceptions(res)
     assert top.index.tolist() == ["e1"] and top.loc["e1", "count"] == 1 and top.loc["e1", "skills"] == "s2"
     assert top_misconceptions(res[res["id"] == "a"]).empty
+
+
+def test_load_val_outputs_normalized_view(tmp_path):
+    path = tmp_path / "val_x.csv"
+    pd.DataFrame({"id": ["1", "2"], "answer": ["1220", "463/500"], "pred": ["1220.0", "0.926"],
+                  "correct": [True, False], "pred_statement": ["1220", "463/500"],
+                  "correct_statement": [True, True]}).to_csv(path, index=False)
+    assert load_val_outputs(path)["pred"].tolist() == ["1220.0", "0.926"]
+    view = load_val_outputs(path, "statement")
+    assert view["pred"].tolist() == ["1220", "463/500"] and view["correct"].all()

@@ -20,9 +20,16 @@ ARITHMETIC_SKILLS = ("N-ADD-MULTI", "N-SUB-MULTI", "N-MUL-MULTI", "N-DIV-MULTI",
 STR_COLS = {"id": str, "answer": str, "pred": str}
 
 
-def load_val_outputs(path) -> pd.DataFrame:
-    """Read a saved val_<tag>.csv keeping ids and answers as strings (empty pred -> None)."""
-    df = pd.read_csv(path, dtype=STR_COLS, keep_default_na=False)
+def load_val_outputs(path, normalization: str = "off") -> pd.DataFrame:
+    """Read a saved val_<tag>.csv keeping ids and answers as strings (empty pred -> None).
+
+    With `normalization` (e.g. "statement"), pred/correct are the normalized columns pred_<n>/correct_<n>.
+    """
+    head = pd.read_csv(path, nrows=0).columns
+    dtype = {**STR_COLS, **{c: str for c in head if c.startswith("pred_")}}
+    df = pd.read_csv(path, dtype=dtype, keep_default_na=False)
+    if normalization != "off":
+        df["pred"], df["correct"] = df[f"pred_{normalization}"], df[f"correct_{normalization}"]
     pred = df["pred"].astype(object)  # object dtype keeps None (pandas 3 string dtype would turn it into NaN)
     df["pred"] = pred.where(pred != "", None)
     df["correct"] = df["correct"].astype(str).str.lower().eq("true")
