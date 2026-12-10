@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from kaggle_utils import KAGGLE_DIR, render_notebook, stage_kernel
+from kaggle_utils import KAGGLE_DIR, ignore_large_files, render_notebook, stage_kernel
 
 
 def _nb(*cells):
@@ -53,3 +53,11 @@ def test_every_kernel_stages_to_a_pushable_folder(kernel):
     assert "ukrainian-school-math-slm-hw4-ucu-ai-2026" in meta["competition_sources"]
     assert any(src.endswith("/hw4-src") for src in meta["dataset_sources"])
     assert any(c["metadata"].get("tags") == ["injected-parameters"] for c in notebook["cells"])
+
+
+def test_ignore_large_files_lists_each_big_file_once(tmp_path):
+    (tmp_path / "small.csv").write_text("x" * 10)
+    (tmp_path / "big.csv").write_text("x" * 100)
+    assert ignore_large_files(tmp_path, max_bytes=50) == ["big.csv"]
+    assert ignore_large_files(tmp_path, max_bytes=50) == []
+    assert (tmp_path / ".gitignore").read_text() == "big.csv\n"

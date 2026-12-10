@@ -34,6 +34,7 @@ TRAIN_DATA_DIR = ROOT / "train_data"  # generated training data shipped in the d
 COMPETITION = "ukrainian-school-math-slm-hw4-ucu-ai-2026"
 ACCELERATOR = "NvidiaTeslaT4"  # "GPU T4 x2" in the Kaggle UI
 FINISHED = {"complete", "error", "cancel_acknowledged"}
+MAX_COMMITTED_BYTES = 5 * 2**20  # raw outputs above 5 MB stay local (listed in results/raw/.gitignore)
 
 
 def kaggle(*args: str) -> str:
@@ -196,16 +197,30 @@ def append_new_lines(src: Path, dst: Path) -> int:
     return len(new)
 
 
+def ignore_large_files(folder: Path, max_bytes: int = MAX_COMMITTED_BYTES) -> list[str]:
+    """List files above max_bytes in folder/.gitignore (once each); return the newly ignored names."""
+    gitignore = folder / ".gitignore"
+    ignored = set(gitignore.read_text().split()) if gitignore.exists() else set()
+    new = sorted(f.name for f in folder.iterdir()
+                 if f.is_file() and f.stat().st_size > max_bytes and f.name not in ignored)
+    if new:
+        with gitignore.open("a") as fh:
+            fh.writelines(f"{n}\n" for n in new)
+    return new
+
+
 def collect_run(name: str) -> dict[str, int]:
-    """Download a finished run and file it: raw val/test CSVs -> results/raw/, submissions, results.jsonl lines."""
+    """Download a finished run and file it: raw val/test CSVs -> results/raw/ (> 5 MB gitignored), submissions,
+    results.jsonl lines."""
     out = download_output(name)
     raw_dir, sub_dir = RESULTS_DIR / "raw", RESULTS_DIR / "submissions"
     raw_dir.mkdir(exist_ok=True)
     sub_dir.mkdir(exist_ok=True)
-    copied = {"raw": 0, "submissions": 0, "log_lines": 0}
+    copied = {"raw": 0, "raw_gitignored": 0, "submissions": 0, "log_lines": 0}
     for f in [*out.glob("val_*.csv"), *out.glob("test_raw_*.csv")]:
         shutil.copy2(f, raw_dir / f.name)
         copied["raw"] += 1
+    copied["raw_gitignored"] = len(ignore_large_files(raw_dir))
     for f in out.glob("submission_*.csv"):
         shutil.copy2(f, sub_dir / f.name)
         copied["submissions"] += 1
