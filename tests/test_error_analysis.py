@@ -4,8 +4,8 @@ import json
 import pandas as pd
 import pytest
 
-from error_analysis import (add_categories, compare_runs, error_breakdown, load_val_outputs, mcnemar_p, per_skill,
-                            summarize, typical_error_share, worst_skills)
+from error_analysis import (add_categories, compare_runs, error_breakdown, load_val_outputs, matched_typical_error,
+                            mcnemar_p, per_skill, summarize, top_misconceptions, typical_error_share, worst_skills)
 
 ERRS = json.dumps([{"id": "e1", "value": "12", "explanation": "..."}])
 
@@ -67,3 +67,16 @@ def test_load_val_outputs_roundtrip(res, tmp_path):
     assert back["id"].iloc[0] == "007" and back["pred"].iloc[3] is None
     assert back["correct"].tolist() == res["correct"].tolist()
     assert summarize(back) == summarize(res)
+
+
+def test_matched_typical_error():
+    assert matched_typical_error("12", ERRS)["id"] == "e1"
+    assert matched_typical_error("12.0", ERRS) is None      # predictions are canonical already
+    assert matched_typical_error(None, ERRS) is None
+    assert matched_typical_error("12", "not json") is None
+
+
+def test_top_misconceptions(res):
+    top = top_misconceptions(res)
+    assert top.index.tolist() == ["e1"] and top.loc["e1", "count"] == 1 and top.loc["e1", "skills"] == "s2"
+    assert top_misconceptions(res[res["id"] == "a"]).empty

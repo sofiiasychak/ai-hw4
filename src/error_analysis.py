@@ -5,14 +5,18 @@ typical_errors, raw (model output), pred (canonical answer or empty), correct.
 """
 from __future__ import annotations
 
+import json
 import math
 from fractions import Fraction
 
 import pandas as pd
 
-from answer_utils import parse_list
+from answer_utils import normalize, parse_list
 
 ANSWER_MARKER = "Відповідь"
+# skills that are pure computation (by skill title): where executing model-written code should help most
+ARITHMETIC_SKILLS = ("N-ADD-MULTI", "N-SUB-MULTI", "N-MUL-MULTI", "N-DIV-MULTI", "N-DIVREM", "N-ORDER", "N-POWER",
+                     "D-ADD", "D-SUB", "D-MUL10")
 STR_COLS = {"id": str, "answer": str, "pred": str}
 
 
@@ -59,6 +63,33 @@ def typical_error_share(res: pd.DataFrame) -> float | None:
         return None
     hits = [p is not None and p in parse_list(e) for p, e in zip(wrong["pred"], wrong["typical_errors"])]
     return sum(hits) / len(hits)
+
+
+def matched_typical_error(pred, cell) -> dict | None:
+    """The dataset's typical error ({id, value, explanation}) whose value equals the prediction, if any."""
+    if pred is None or (isinstance(pred, float) and math.isnan(pred)):
+        return None
+    try:
+        items = json.loads(cell) if isinstance(cell, str) else []
+    except json.JSONDecodeError:
+        return None
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and normalize(item.get("value")) == pred:
+            return item
+    return None
+
+
+def top_misconceptions(res: pd.DataFrame, k: int = 5) -> pd.DataFrame:
+    """Most frequent typical errors matched by wrong predictions: id, count, skills, one explanation."""
+    wrong = res[~res["correct"].astype(bool)]
+    rows = [(m["id"], skill, m.get("explanation", "")) for p, c, skill in
+            zip(wrong["pred"], wrong["typical_errors"], wrong["skill"]) if (m := matched_typical_error(p, c))]
+    if not rows:
+        return pd.DataFrame(columns=["count", "skills", "explanation"])
+    df = pd.DataFrame(rows, columns=["id", "skill", "explanation"])
+    return (df.groupby("id").agg(count=("skill", "size"), skills=("skill", lambda s: ", ".join(sorted(set(s)))),
+                                 explanation=("explanation", "first"))
+            .sort_values("count", ascending=False).head(k))
 
 
 def summarize(res: pd.DataFrame) -> dict:
