@@ -160,3 +160,11 @@ def test_execute_many_keeps_order():
 def test_round_half_up_pattern(code, expected):
     result = run_code(code)
     assert result.ok and result.answer == expected, result
+
+
+def test_run_code_reports_the_values_of_variables():
+    code = ("from fractions import Fraction\nfrom decimal import Decimal\n"
+            "price = Decimal('17.70')\nparts = [Fraction(1, 4), 3]\nflag = True\nanswer = price * 2\nprint(answer)")
+    result = run_code(code)
+    assert result.ok and result.answer == "35.4"
+    assert set(result.values) == {"17.7", "1/4", "3", "35.4"}  # booleans and modules are not numbers

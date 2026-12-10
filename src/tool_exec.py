@@ -54,6 +54,7 @@ class ExecResult:
     stdout: str
     error: str | None = None
     code: str = ""
+    values: tuple = ()      # numbers held by the program's variables at the end (checked against train `steps`)
 
 
 # ---------------- extracting the program from a model output ----------------
@@ -146,13 +147,26 @@ try:
 except BaseException as e:
     report.update(ok=False, error=f"{type(e).__name__}: {e}"[:300])
 
-value = scope.get("answer", scope.get("result"))
-if isinstance(value, float) and math.isfinite(value):
-    report["answer"] = f"{value:.9f}"
-elif isinstance(value, decimal.Decimal) and value.is_finite():
-    report["answer"] = format(value, "f")  # plain notation: quantize can give 4.6E+3
-elif isinstance(value, (int, fractions.Fraction, decimal.Decimal, str)) and not isinstance(value, bool):
-    report["answer"] = str(value)
+def _text(value):
+    if isinstance(value, float) and math.isfinite(value):
+        return f"{value:.9f}"
+    if isinstance(value, decimal.Decimal) and value.is_finite():
+        return format(value, "f")  # plain notation: quantize can give 4.6E+3
+    if isinstance(value, (int, fractions.Fraction, decimal.Decimal, str)) and not isinstance(value, bool):
+        return str(value)
+    return None
+
+report["answer"] = _text(scope.get("answer", scope.get("result")))
+NUMBERS = (int, float, fractions.Fraction, decimal.Decimal)
+values = []
+for key, value in list(scope.items()):
+    items = value if isinstance(value, (list, tuple, set)) else [value]
+    for item in list(items)[:50]:
+        if isinstance(item, NUMBERS) and not isinstance(item, bool) and not key.startswith("_"):
+            text = _text(item)
+            if text is not None and len(values) < 200:
+                values.append(text)
+report["values"] = values
 report["stdout"] = "".join(OUT)
 sys.__stdout__.write(json.dumps(report, ensure_ascii=False))
 '''
@@ -199,7 +213,9 @@ def run_code(code: str, timeout_s: float = TIMEOUT_S) -> ExecResult:
         return ExecResult(False, None, report["stdout"], report["error"], code)
     raw = report["answer"] if report["answer"] is not None else _last_line(report["stdout"])
     answer = normalize(_plain_numbers(raw)) if raw else None
-    return ExecResult(True, answer, report["stdout"], None if answer else "no answer printed", code)
+    values = tuple(normalize(_plain_numbers(v)) for v in report.get("values", ()))
+    return ExecResult(True, answer, report["stdout"], None if answer else "no answer printed", code,
+                      tuple(v for v in values if v is not None))
 
 
 def execute_model_code(text: str, timeout_s: float = TIMEOUT_S) -> ExecResult:
