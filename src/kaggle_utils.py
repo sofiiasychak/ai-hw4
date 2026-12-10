@@ -1,0 +1,207 @@
+"""Local helpers around the Kaggle CLI: push notebooks, poll their status, collect outputs, version the shared dataset.
+
+Run on your machine from the repo root (not inside Kaggle notebooks):
+    python src/kaggle_utils.py download-data                 # competition data -> data/
+    python src/kaggle_utils.py dataset-create                # first upload of <user>/hw4-src
+    python src/kaggle_utils.py dataset-version -m "message"  # after changing src/, val_ids.json or train_data/
+    python src/kaggle_utils.py push 01_baseline              # push + run on GPU T4 x2
+    python src/kaggle_utils.py wait 01_baseline              # poll until the run finishes
+    python src/kaggle_utils.py collect 01_baseline           # download outputs, file them into results/
+
+Notebook names are folder names under kaggle/ (each holds a kernel-metadata.json).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+KAGGLE_DIR = ROOT / "kaggle"
+RESULTS_DIR = ROOT / "results"
+OUTPUTS_DIR = ROOT / "outputs"
+DATASET_META_DIR = KAGGLE_DIR / "hw4-src"
+TRAIN_DATA_DIR = ROOT / "train_data"  # generated training data shipped in the dataset (created when needed)
+
+COMPETITION = "ukrainian-school-math-slm-hw4-ucu-ai-2026"
+ACCELERATOR = "NvidiaTeslaT4"  # "GPU T4 x2" in the Kaggle UI
+FINISHED = {"complete", "error", "cancel_acknowledged"}
+
+
+def kaggle(*args: str) -> str:
+    """Run a Kaggle CLI command and return its stdout; raise with the CLI output if it fails."""
+    proc = subprocess.run(["kaggle", *args], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"kaggle {' '.join(args)} failed:\n{proc.stdout}{proc.stderr}")
+    return proc.stdout
+
+
+# ---------------- competition data ----------------
+def download_competition_data(dest: Path = ROOT / "data") -> list[Path]:
+    """Download and unzip the competition files into `dest`."""
+    dest.mkdir(parents=True, exist_ok=True)
+    kaggle("competitions", "download", COMPETITION, "-p", str(dest), "-q")
+    archive = dest / f"{COMPETITION}.zip"
+    with zipfile.ZipFile(archive) as zf:
+        names = zf.namelist()
+        zf.extractall(dest)
+    archive.unlink()
+    return [dest / n for n in names]
+
+
+# ---------------- shared dataset <user>/hw4-src ----------------
+def dataset_files() -> list[Path]:
+    """Everything that goes into the dataset, flat: src/*.py, results/val_ids.json, train_data/* files.
+
+    Each dataset version replaces the whole file set, so this list must always be complete.
+    """
+    files = sorted((ROOT / "src").glob("*.py")) + [RESULTS_DIR / "val_ids.json"]
+    if TRAIN_DATA_DIR.exists():
+        files += sorted(p for p in TRAIN_DATA_DIR.iterdir() if p.is_file() and not p.name.startswith("."))
+    names = [f.name for f in files]
+    duplicates = {n for n in names if names.count(n) > 1}
+    if duplicates:
+        raise ValueError(f"dataset file names must be unique (flat layout): {sorted(duplicates)}")
+    return files
+
+
+def stage_dataset() -> Path:
+    """Copy the dataset files and dataset-metadata.json into a fresh temporary folder for upload."""
+    stage = Path(tempfile.mkdtemp(prefix="hw4-src-"))
+    for f in [*dataset_files(), DATASET_META_DIR / "dataset-metadata.json"]:
+        shutil.copy2(f, stage / f.name)
+    return stage
+
+
+def _upload_dataset(*cli_args: str) -> str:
+    stage = stage_dataset()
+    try:
+        return kaggle("datasets", *cli_args, "-p", str(stage))
+    finally:
+        shutil.rmtree(stage)
+
+
+def create_dataset() -> str:
+    """First upload of the dataset (private by default)."""
+    return _upload_dataset("create")
+
+
+def version_dataset(message: str) -> str:
+    """Upload a new version of the dataset; running notebooks keep the version they started with."""
+    return _upload_dataset("version", "-m", message)
+
+
+# ---------------- kernels (one per notebook) ----------------
+def kernel_id(name: str) -> str:
+    """'<user>/<slug>' from kaggle/<name>/kernel-metadata.json."""
+    return json.loads((KAGGLE_DIR / name / "kernel-metadata.json").read_text())["id"]
+
+
+def push_notebook(name: str, accelerator: str = ACCELERATOR, timeout_s: int | None = None,
+                  no_run: bool = False) -> str:
+    """Push notebooks/<name>.ipynb as a new kernel version and start a run on `accelerator`."""
+    args = ["kernels", "push", "-p", str(KAGGLE_DIR / name), "--accelerator", accelerator]
+    if timeout_s:
+        args += ["--timeout", str(timeout_s)]
+    if no_run:
+        args.append("--no-run")
+    return kaggle(*args)
+
+
+def kernel_status(name: str) -> str:
+    """Status of the latest run: queued, running, complete, error, ..."""
+    out = kaggle("kernels", "status", kernel_id(name))
+    match = re.search(r'has status "(?:KernelWorkerStatus\.)?(\w+)"', out)
+    if not match:
+        raise RuntimeError(f"unexpected status output: {out.strip()}")
+    return match.group(1).lower()
+
+
+def wait_for_kernel(name: str, poll_s: int = 120, max_wait_s: int = 12 * 3600) -> str:
+    """Poll until the latest run finishes; return its final status."""
+    start = time.time()
+    while (status := kernel_status(name)) not in FINISHED:
+        if time.time() - start > max_wait_s:
+            raise TimeoutError(f"{name} still {status} after {max_wait_s} s")
+        time.sleep(poll_s)
+    return status
+
+
+def download_output(name: str, dest: Path | None = None, pattern: str | None = None) -> Path:
+    """Download the latest run's output files (and log) into outputs/<name>/."""
+    dest = dest or OUTPUTS_DIR / name
+    dest.mkdir(parents=True, exist_ok=True)
+    args = ["kernels", "output", kernel_id(name), "-p", str(dest), "-o", "-q"]
+    if pattern:
+        args += ["--file-pattern", pattern]
+    kaggle(*args)
+    return dest
+
+
+def append_new_lines(src: Path, dst: Path) -> int:
+    """Append the lines of `src` that `dst` does not have yet (so collecting a run twice is harmless)."""
+    existing = set(dst.read_text(encoding="utf-8").splitlines()) if dst.exists() else set()
+    new = [line for line in src.read_text(encoding="utf-8").splitlines() if line.strip() and line not in existing]
+    with dst.open("a", encoding="utf-8") as f:
+        f.writelines(line + "\n" for line in new)
+    return len(new)
+
+
+def collect_run(name: str) -> dict[str, int]:
+    """Download a finished run and file it: results.jsonl lines, raw val CSVs, submissions."""
+    out = download_output(name)
+    val_dir, sub_dir = RESULTS_DIR / "val_outputs", RESULTS_DIR / "submissions"
+    val_dir.mkdir(exist_ok=True)
+    sub_dir.mkdir(exist_ok=True)
+    copied = {"val_outputs": 0, "submissions": 0, "log_lines": 0}
+    for f in out.glob("val_*.csv"):
+        shutil.copy2(f, val_dir / f.name)
+        copied["val_outputs"] += 1
+    for f in out.glob("submission_*.csv"):
+        shutil.copy2(f, sub_dir / f.name)
+        copied["submissions"] += 1
+    if (out / "results.jsonl").exists():
+        copied["log_lines"] = append_new_lines(out / "results.jsonl", RESULTS_DIR / "results.jsonl")
+    return copied
+
+
+# ---------------- command line ----------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Kaggle helpers for HW4 (see module docstring).")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("download-data", help="download competition data into data/")
+    sub.add_parser("dataset-create", help="create the private dataset <user>/hw4-src")
+    version = sub.add_parser("dataset-version", help="upload a new dataset version")
+    version.add_argument("-m", "--message", required=True)
+    push = sub.add_parser("push", help="push a notebook and run it on GPU T4 x2")
+    push.add_argument("name")
+    push.add_argument("--timeout", type=int, default=None, help="run time limit, seconds")
+    push.add_argument("--no-run", action="store_true", help="save a version without running it")
+    for cmd in ("status", "wait", "collect"):
+        sub.add_parser(cmd).add_argument("name")
+    args = parser.parse_args()
+
+    if args.cmd == "download-data":
+        print("\n".join(str(p) for p in download_competition_data()))
+    elif args.cmd == "dataset-create":
+        print(create_dataset())
+    elif args.cmd == "dataset-version":
+        print(version_dataset(args.message))
+    elif args.cmd == "push":
+        print(push_notebook(args.name, timeout_s=args.timeout, no_run=args.no_run))
+    elif args.cmd == "status":
+        print(kernel_status(args.name))
+    elif args.cmd == "wait":
+        print(wait_for_kernel(args.name))
+    elif args.cmd == "collect":
+        print(collect_run(args.name))
+
+
+if __name__ == "__main__":
+    main()
