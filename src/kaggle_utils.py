@@ -221,6 +221,8 @@ def collect_run(name: str) -> dict[str, int]:
         shutil.copy2(f, raw_dir / f.name)
         copied["raw"] += 1
     copied["raw_gitignored"] = len(ignore_large_files(raw_dir))
+    for f in out.glob("executed_*.ipynb"):  # the run's notebook with outputs (see the notebooks' last cell)
+        shutil.copy2(f, OUTPUTS_DIR / f.name)
     for f in out.glob("submission_*.csv"):
         shutil.copy2(f, sub_dir / f.name)
         copied["submissions"] += 1
