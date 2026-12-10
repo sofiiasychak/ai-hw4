@@ -2,7 +2,8 @@
   "MODEL_ID": "google/gemma-3-4b-it",
   "RUN_SC": false,
   "RUN_TEST": false,
-  "MAX_NUM_SEQS": 64,
+  "MAX_NUM_SEQS": 32,
   "REF_COT_S": null,
-  "REF_COT_ACC": null
+  "REF_COT_ACC": null,
+  "NOTES": "prompting grid; cot = Gemma baseline (no 01 run), max_num_seqs 32"
 }

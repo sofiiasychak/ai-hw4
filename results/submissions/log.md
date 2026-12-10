@@ -12,3 +12,6 @@ split (`results/val_ids.json`, n = 400) only, never on public scores.
 - **01 baseline MamayLM, val–public gap of 3.3 pp is within sampling noise.** 95% intervals: val 0.860 ± 0.034
   (n = 400), public 0.827 ± 0.023 (n ≈ 1068); the difference has SE ≈ 0.021 (z ≈ 1.6, p ≈ 0.11). We keep selecting on
   val only.
+- **No Gemma 01 baseline submission.** The Gemma 01 run was dropped to save a run while the Kaggle T4 queue was slow
+  (2026-12-10); Gemma's baseline is the `cot` strategy of `hw4-02-prompting-gemma` (same prompt and greedy decoding as
+  01), evaluated on val only.

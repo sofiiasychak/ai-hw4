@@ -51,6 +51,9 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
   1126 train rows may be used for those.
 - Per-skill val accuracy is noisy (4–16 rows per skill, ~14 on average): compare methods on overall accuracy and
   use per-skill numbers only for error analysis.
+- Gemma has no 01 baseline run (slow Kaggle T4 queue, decided 2026-12-10): its baseline is the `cot` strategy of
+  `hw4-02-prompting-gemma`, the same prompt (`cot_uk_v1`) and greedy decoding as 01, with max_num_seqs 32 (no
+  64-vs-32 check, since there is no Gemma 01 reference).
 
 ## Compute
 
