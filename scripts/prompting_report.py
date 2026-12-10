@@ -47,10 +47,15 @@ def load_lines(results_dir: Path) -> pd.DataFrame:
     return df.drop_duplicates(["model", "strategy", "normalization"], keep="last")
 
 
-def baseline_per_skill(results_dir: Path) -> dict[str, pd.Series]:
-    """model -> per-skill val accuracy of its 01 baseline (latest line)."""
+def baseline_per_skill(results_dir: Path, df: pd.DataFrame) -> dict[str, tuple[str, pd.Series]]:
+    """model -> (label, per-skill val accuracy of its baseline): the 01 run, or, for a model without one (Gemma),
+    the 02 `cot` strategy, which uses the same prompt and greedy decoding."""
     rows = [json.loads(line) for line in (results_dir / "results.jsonl").read_text().splitlines() if line.strip()]
-    return {r["model"]: pd.Series(r["per_skill"]) for r in rows if r.get("notebook") == "01_baseline"}
+    out = {r["model"]: ("01 baseline", pd.Series(r["per_skill"])) for r in rows if r.get("notebook") == "01_baseline"}
+    cot = df[(df["strategy"] == "cot") & (df["normalization"] == "off")]
+    for r in cot.to_dict("records"):
+        out.setdefault(r["model"], ("baseline (02 cot)", pd.Series(r["per_skill"])))
+    return out
 
 
 def seqs_notes(df: pd.DataFrame) -> list[str]:
@@ -192,7 +197,7 @@ def main() -> None:
     md += [f"**Best configuration:** {overall['name']} · `{overall['strategy']}` + statement normalization · "
            f"val accuracy {pct(overall['val_acc'])}%.", "",
            "## Error analysis (best vs CoT, per model, with statement normalization)", ""]
-    base_skills = baseline_per_skill(args.results_dir)
+    base_skills = baseline_per_skill(args.results_dir, df)
     for model, runs in sel.groupby("model"):
         name = model_name(model)
         best_strategy = runs.loc[runs["val_acc"].idxmax(), "strategy"]
@@ -210,13 +215,14 @@ def main() -> None:
             md += ["Most frequent typical errors matched (best):", "",
                    md_table(top.assign(explanation=top["explanation"].str[:110])), ""]
         if model in base_skills:
-            worst = base_skills[model].nsmallest(5).index
-            table = pd.DataFrame({"01 baseline": base_skills[model][worst]})
+            label, base = base_skills[model]
+            worst = base.nsmallest(5).index
+            table = pd.DataFrame({label: base[worst]})
             for strategy in strategy_order(runs["strategy"]):
                 r = load_val_outputs(raw_path(args.results_dir, model, strategy), SELECT)
                 table[strategy] = per_skill(r)["acc"].reindex(worst)
             table.insert(0, "n", per_skill(cot)["n"].reindex(worst))
-            md += ["The 5 worst skills of the 01 baseline, accuracy % by strategy (4–16 rows each: noisy, for error "
+            md += [f"The 5 worst skills of the {label}, accuracy % by strategy (4–16 rows each: noisy, for error "
                    "analysis only):", "",
                    md_table(table.apply(lambda c: c if c.name == "n" else c.map(pct)).rename_axis("skill")), ""]
         arith_rows = []
