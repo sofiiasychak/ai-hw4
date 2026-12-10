@@ -25,7 +25,8 @@ from error_analysis import (ARITHMETIC_SKILLS, add_categories, compare_runs, loa
 NOTEBOOK = "02_prompting"
 MODEL_NAMES = {"google/gemma-3-4b-it": "Gemma", "INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0": "MamayLM"}
 BASE_ORDER = ["direct", "cot", "fewshot", "tool", "tool_cot"]
-NORMS = ["off", "skill", "statement"]
+NORMS = ["off", "statement"]
+SELECT = "statement"  # default post-processing: the best configuration is chosen with it
 CATEGORIES = ["no_answer", "format", "typical_error", "other"]
 # chart colors: categorical slots 1-2 of the dataviz reference palette (validated pair), text and chrome inks
 CHART = {"cot": "#257de0", "best": "#f47230", "ink": "#191919", "ink2": "#666666", "grid": "#e7e7e7"}
@@ -42,7 +43,29 @@ def load_lines(results_dir: Path) -> pd.DataFrame:
     if df.empty:
         raise SystemExit(f"no {NOTEBOOK} lines in {results_dir / 'results.jsonl'}")
     df["name"] = df["model"].map(model_name)
+    df = df[~df["strategy"].str.contains("_seqs")]  # a max_num_seqs trial that was reverted (seqs_check)
     return df.drop_duplicates(["model", "strategy", "normalization"], keep="last")
+
+
+def baseline_per_skill(results_dir: Path) -> dict[str, pd.Series]:
+    """model -> per-skill val accuracy of its 01 baseline (latest line)."""
+    rows = [json.loads(line) for line in (results_dir / "results.jsonl").read_text().splitlines() if line.strip()]
+    return {r["model"]: pd.Series(r["per_skill"]) for r in rows if r.get("notebook") == "01_baseline"}
+
+
+def seqs_notes(df: pd.DataFrame) -> list[str]:
+    """One line per model: the max_num_seqs check result."""
+    out = []
+    for model, runs in df.groupby("model"):
+        check = next((c for c in runs.get("seqs_check", pd.Series(dtype=object)) if isinstance(c, dict)), None)
+        if check:
+            verdict = "kept" if check["kept"] else f"reverted to {check['ref_max_num_seqs']}"
+            out.append(f"- {model_name(model)}: max_num_seqs {check['tried']} on `cot`: val {pct(check['acc'])}% in "
+                       f"{check['gen_s']} s vs the 01 baseline {pct(check['ref_acc'])}% in {check['ref_gen_s']} s "
+                       f"(max_num_seqs {check['ref_max_num_seqs']}) -> {verdict}.")
+        else:
+            out.append(f"- {model_name(model)}: max_num_seqs {int(runs['max_num_seqs'].iloc[-1])}, no check.")
+    return out
 
 
 def strategy_order(strategies) -> list[str]:
@@ -80,12 +103,12 @@ def rates_table(df: pd.DataFrame) -> str:
     off = df[df["normalization"] == "off"].set_index(["name", "strategy"])
     fixed = df.pivot_table(index=["name", "strategy"], columns="normalization", values="format_fixed")
     lines = ["| model | strategy | unparsed | no 'Відповідь' line | code answers | fallback | format errors "
-             "| fixed by skill / statement rules | generation, min |", "|" + "---|" * 9]
+             "| fixed by statement rule | generation, min |", "|" + "---|" * 9]
     for name in off.index.get_level_values(0).unique():
         for strategy in strategy_order(off.loc[name].index):
             r = off.loc[(name, strategy)]
             fx = fixed.loc[(name, strategy)] if (name, strategy) in fixed.index else {}
-            fx_text = " / ".join(str(int(fx[n])) if n in fx and pd.notna(fx[n]) else "–" for n in ("skill", "statement"))
+            fx_text = str(int(fx[SELECT])) if SELECT in fx and pd.notna(fx[SELECT]) else "–"
             lines.append(f"| {name} | {strategy} | {pct(r['unparsed_rate'])} | {pct(r['no_answer_rate'])} | "
                          f"{pct(r.get('code_rate'))} | {pct(r.get('fallback_rate'))} | {int(r['format_errors'])} | "
                          f"{fx_text} | {r['gen_s'] / 60:.1f} |")
@@ -155,21 +178,26 @@ def main() -> None:
     parser.add_argument("--images-dir", type=Path, default=ROOT / "images")
     args = parser.parse_args()
     df = load_lines(args.results_dir)
-    off = df[df["normalization"] == "off"]
+    sel = df[df["normalization"] == SELECT]
 
     md = ["# Prompting strategies (02_prompting)", "",
-          "Validation accuracy (%, 400 rows of the fixed split). `+skill` / `+statement`: with answer-form "
-          "normalization (rules fitted on the train part; normalization, not solving). Best per model in bold.", "",
-          accuracy_table(df), "", "## Answers, fallbacks and time (normalization off)", "", rates_table(df), ""]
+          "Validation accuracy (%, 400 rows of the fixed split). `+statement`: with answer-form normalization by the "
+          "statement's notation (rule fitted on the train part; normalization, not solving), the default "
+          "post-processing. Best per model in bold. A per-skill normalization rule was also tried (on the 01 "
+          "baseline): it changed no answer, so it is not used.", "",
+          accuracy_table(df), "", "## Answers, fallbacks and time (normalization off)", "", rates_table(df), "",
+          "Batch size (vLLM `max_num_seqs`):", "", *seqs_notes(df), ""]
 
-    overall = off.loc[off["val_acc"].idxmax()]
-    md += [f"**Best configuration:** {overall['name']} · `{overall['strategy']}` · val accuracy "
-           f"{pct(overall['val_acc'])}% (normalization off).", "", "## Error analysis (best vs CoT, per model)", ""]
-    for model, runs in off.groupby("model"):
+    overall = sel.loc[sel["val_acc"].idxmax()]
+    md += [f"**Best configuration:** {overall['name']} · `{overall['strategy']}` + statement normalization · "
+           f"val accuracy {pct(overall['val_acc'])}%.", "",
+           "## Error analysis (best vs CoT, per model, with statement normalization)", ""]
+    base_skills = baseline_per_skill(args.results_dir)
+    for model, runs in sel.groupby("model"):
         name = model_name(model)
         best_strategy = runs.loc[runs["val_acc"].idxmax(), "strategy"]
-        cot = load_val_outputs(raw_path(args.results_dir, model, "cot"))
-        best = load_val_outputs(raw_path(args.results_dir, model, best_strategy))
+        cot = load_val_outputs(raw_path(args.results_dir, model, "cot"), SELECT)
+        best = load_val_outputs(raw_path(args.results_dir, model, best_strategy), SELECT)
         cats = pd.DataFrame({s: add_categories(r)["category"].value_counts() for s, r in
                              [("cot", cot), (best_strategy, best)]}).reindex(CATEGORIES).fillna(0).astype(int)
         cmp = compare_runs(cot, best)
@@ -181,11 +209,21 @@ def main() -> None:
         if len(top):
             md += ["Most frequent typical errors matched (best):", "",
                    md_table(top.assign(explanation=top["explanation"].str[:110])), ""]
+        if model in base_skills:
+            worst = base_skills[model].nsmallest(5).index
+            table = pd.DataFrame({"01 baseline": base_skills[model][worst]})
+            for strategy in strategy_order(runs["strategy"]):
+                r = load_val_outputs(raw_path(args.results_dir, model, strategy), SELECT)
+                table[strategy] = per_skill(r)["acc"].reindex(worst)
+            table.insert(0, "n", per_skill(cot)["n"].reindex(worst))
+            md += ["The 5 worst skills of the 01 baseline, accuracy % by strategy (4–16 rows each: noisy, for error "
+                   "analysis only):", "",
+                   md_table(table.apply(lambda c: c if c.name == "n" else c.map(pct)).rename_axis("skill")), ""]
         arith_rows = []
         for strategy in ("cot", "tool", "tool_cot"):
             path = raw_path(args.results_dir, model, strategy)
             if path.exists():
-                r = load_val_outputs(path)
+                r = load_val_outputs(path, SELECT)
                 a = r[r["skill"].isin(ARITHMETIC_SKILLS)]
                 arith_rows.append({"strategy": strategy, "arithmetic skills acc": pct(a["correct"].mean()),
                                    "n": len(a), "other skills acc": pct(r[~r.index.isin(a.index)]["correct"].mean())})
@@ -193,15 +231,15 @@ def main() -> None:
                md_table(pd.DataFrame(arith_rows), index=False), ""]
 
     best_model = overall["model"]
-    cot = load_val_outputs(raw_path(args.results_dir, best_model, "cot"))
-    best = load_val_outputs(raw_path(args.results_dir, best_model, overall["strategy"]))
+    cot = load_val_outputs(raw_path(args.results_dir, best_model, "cot"), SELECT)
+    best = load_val_outputs(raw_path(args.results_dir, best_model, overall["strategy"]), SELECT)
     per_skill_figure(cot, best, f"{overall['strategy']} · {overall['name']}", args.images_dir / "per_skill.png")
     md += ["![Per-skill accuracy, CoT vs best](../images/per_skill.png)", ""]
     (args.results_dir / "prompting_table.md").write_text("\n".join(md))
 
-    greedy = off[(off["model"] == best_model) & ~off["strategy"].str.startswith("sc")]
+    greedy = sel[(sel["model"] == best_model) & ~sel["strategy"].str.startswith("sc")]
     example_strategy = greedy.loc[greedy["val_acc"].idxmax(), "strategy"]  # SC rows keep only one sample's text
-    examples = load_val_outputs(raw_path(args.results_dir, best_model, example_strategy))
+    examples = load_val_outputs(raw_path(args.results_dir, best_model, example_strategy), SELECT)
     (args.results_dir / "error_examples.md").write_text(
         error_examples(examples, f"{overall['name']} · {example_strategy}, the best greedy configuration"))
     print("wrote", args.results_dir / "prompting_table.md", args.results_dir / "error_examples.md",
