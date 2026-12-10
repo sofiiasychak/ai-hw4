@@ -67,3 +67,10 @@ def test_kv_cache_tokens_tolerates_missing_attributes():
 ])
 def test_looks_garbled(text, bad):
     assert looks_garbled(text) is bad
+
+
+def test_load_hf_token_outside_kaggle_returns_false(monkeypatch, capsys):
+    from llm_runtime import load_hf_token
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    assert load_hf_token() is False
+    assert "HF_TOKEN secret not loaded" in capsys.readouterr().out

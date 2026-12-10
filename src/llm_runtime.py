@@ -12,7 +12,9 @@ vllm is imported inside load_llm, so this module also imports locally (tests) wi
 """
 from __future__ import annotations
 
+import os
 import time
+import urllib.request
 from typing import Callable
 
 FP32_ATTENTION = {"backend": "FLEX_ATTENTION", "flex_attn_block_m": 16, "flex_attn_block_n": 16}
@@ -23,6 +25,25 @@ ENGINE_ARGS = {
     "gpu_memory_utilization": 0.95,
     "limit_mm_per_prompt": {"image": 0},  # text only: no vision memory
 }
+
+
+def load_hf_token() -> bool:
+    """Put the Kaggle secret HF_TOKEN into the environment (needed for the gated Gemma)."""
+    try:
+        from kaggle_secrets import UserSecretsClient
+        os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
+        return True
+    except Exception as e:  # not on Kaggle, secret not attached, or the secrets service unreachable
+        print("HF_TOKEN secret not loaded:", type(e).__name__, str(e)[:160])  # message only, no token
+        return False
+
+
+def check_model_access(model_id: str) -> None:
+    """Raise HTTPError 401/403 now (before installing vLLM) if the model is gated and HF_TOKEN has no access."""
+    req = urllib.request.Request(f"https://huggingface.co/{model_id}/resolve/main/config.json", method="HEAD")
+    if os.environ.get("HF_TOKEN"):
+        req.add_header("Authorization", f"Bearer {os.environ['HF_TOKEN']}")
+    urllib.request.urlopen(req, timeout=30)
 
 
 def attention_for(dtype: str) -> str:
