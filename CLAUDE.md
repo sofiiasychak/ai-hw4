@@ -64,14 +64,21 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
 ## Repo layout
 
 ```
-src/answer_utils.py                    answer extraction, normalization, scoring (tested)
+src/answer_utils.py                    answer extraction, normalization, scoring, majority vote (tested)
+src/answer_format.py                   answer-form normalization rules fitted on train (by skill or statement form)
+src/hw4_data.py                        data loading, the fixed val split, submission files
+src/llm_runtime.py                     vLLM setup for Gemma 3 on T4 x2 (float32 + FlexAttention, memory limits)
+src/prompting.py                       prompts of every strategy, few-shot examples rendered from train `steps`
+src/predict.py                         outputs -> answers (text or executed code with fallback), SC votes
+src/tool_exec.py                       sandboxed execution of model-written Python
+src/error_analysis.py                  metrics, error categories, misconceptions, McNemar
 src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, dataset, data)
 tests/                                 pytest for src/
 notebooks/NN_name.ipynb                one Kaggle notebook per step
 kaggle/<kernel>/kernel-metadata.json   one folder per Kaggle kernel; code_file = ../../notebooks/NN_name.ipynb
 kaggle/<kernel>/params.json            values injected after the notebook's "parameters" cell (e.g. MODEL_ID)
 kaggle/hw4-src/dataset-metadata.json   the private dataset <kaggle-username>/hw4-src
-scripts/                               one-off local scripts (make_val_split.py)
+scripts/                               local scripts (make_val_split, analyze_run, dry_run_notebook)
 results/results.jsonl                  experiment log, one JSON line per evaluation
 results/val_ids.json                   fixed validation split
 results/raw/                           raw val/test outputs per run (CSV; files > 5 MB are gitignored)
@@ -100,6 +107,7 @@ data/, outputs/                        gitignored: competition data, downloaded 
 
 ```bash
 python -m pytest -q                                   # before every dataset version and commit
+python scripts/dry_run_notebook.py notebooks/NN.ipynb  # fake-model run of every cell before a push
 python src/kaggle_utils.py dataset-version -m "..."   # only after src/, val_ids.json or train_data/ changed
 python src/kaggle_utils.py push hw4-01-baseline-mamay      # render + push + run on GPU T4 x2
 python src/kaggle_utils.py wait hw4-01-baseline-mamay
