@@ -1,0 +1,14 @@
+# Kaggle submissions
+
+Public leaderboard = 30% of test (n ≈ 1068); private = the other 70%. Methods are selected on the fixed validation
+split (`results/val_ids.json`, n = 400) only, never on public scores.
+
+| date (Kyiv) | file | model / method | val acc | public | how submitted |
+|---|---|---|---|---|---|
+| 2026-12-10 | `submission_MamayLM-Gemma-3-4B-IT-v1.0__cot_uk_v1.csv` (kernel `hw4-01-baseline-mamay`, v5) | MamayLM, zero-shot CoT, greedy, fp32 (01 baseline) | 0.8600 | 0.82677 | manually, from the kernel's Output tab |
+
+## Notes
+
+- **01 baseline MamayLM, val–public gap of 3.3 pp is within sampling noise.** 95% intervals: val 0.860 ± 0.034
+  (n = 400), public 0.827 ± 0.023 (n ≈ 1068); the difference has SE ≈ 0.021 (z ≈ 1.6, p ≈ 0.11). We keep selecting on
+  val only.
