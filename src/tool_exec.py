@@ -22,6 +22,7 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from decimal import Decimal
 
 from answer_utils import normalize
 
@@ -39,6 +40,7 @@ FORBIDDEN_ATTRS = {"gi_frame", "gi_code", "cr_frame", "cr_code", "ag_frame", "ag
 
 CODE_BLOCK_RE = re.compile(r"```[ \t]*(?:python3?|py)?[ \t]*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 LONG_FLOAT_RE = re.compile(r"-?\d+\.\d{10,}")
+SCI_RE = re.compile(r"-?\d+(?:\.\d+)?[eE][+-]?\d+")
 
 
 class UnsafeCodeError(ValueError):
@@ -147,6 +149,8 @@ except BaseException as e:
 value = scope.get("answer", scope.get("result"))
 if isinstance(value, float) and math.isfinite(value):
     report["answer"] = f"{value:.9f}"
+elif isinstance(value, decimal.Decimal) and value.is_finite():
+    report["answer"] = format(value, "f")  # plain notation: quantize can give 4.6E+3
 elif isinstance(value, (int, fractions.Fraction, decimal.Decimal, str)) and not isinstance(value, bool):
     report["answer"] = str(value)
 report["stdout"] = "".join(OUT)
@@ -159,8 +163,10 @@ def _runner_source(timeout_s: float) -> str:
                       "max_out": MAX_OUTPUT_CHARS}
 
 
-def _round_float_noise(text: str) -> str:
-    """17.700000000000003 -> 17.700000000 (binary float noise from the program, not from the model's reasoning)."""
+def _plain_numbers(text: str) -> str:
+    """Printed numbers in plain notation: 4.6E+3 -> 4600 (Decimal.quantize), and binary float noise cut:
+    17.700000000000003 -> 17.700000000 (noise from the program, not from the model's reasoning)."""
+    text = SCI_RE.sub(lambda m: format(Decimal(m.group()), "f"), text)
     return LONG_FLOAT_RE.sub(lambda m: f"{float(m.group()):.9f}", text)
 
 
@@ -192,7 +198,7 @@ def run_code(code: str, timeout_s: float = TIMEOUT_S) -> ExecResult:
     if not report["ok"]:
         return ExecResult(False, None, report["stdout"], report["error"], code)
     raw = report["answer"] if report["answer"] is not None else _last_line(report["stdout"])
-    answer = normalize(_round_float_noise(raw)) if raw else None
+    answer = normalize(_plain_numbers(raw)) if raw else None
     return ExecResult(True, answer, report["stdout"], None if answer else "no answer printed", code)
 
 

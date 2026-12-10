@@ -141,3 +141,22 @@ def test_execute_many_keeps_order():
     texts = [f"```python\nprint({i} * 10)\n```" for i in range(8)] + ["без коду"]
     answers = [r.answer for r in execute_many(texts, workers=4)]
     assert answers == [str(i * 10) for i in range(8)] + [None]
+
+
+# Grade 5 rounds half up; Python's round() rounds half to even. The tool prompts ask for this Decimal pattern.
+@pytest.mark.parametrize("code, expected", [
+    ("from decimal import Decimal, ROUND_HALF_UP\n"
+     "answer = Decimal(str(2.5)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)", "3"),
+    ("from decimal import Decimal, ROUND_HALF_UP\n"
+     "answer = Decimal(str(0.125)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)", "0.13"),
+    ("from decimal import Decimal, ROUND_HALF_UP\n"  # whole numbers to hundreds: divide, round, multiply back
+     "answer = (Decimal(4567) / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * 100", "4600"),
+    ("from decimal import Decimal, ROUND_HALF_UP\n"  # quantize to 1E2 gives 4.6E+3: read as 4600
+     "answer = Decimal(4567).quantize(Decimal('1E2'), rounding=ROUND_HALF_UP)", "4600"),
+    ("from decimal import Decimal, ROUND_HALF_UP\n"
+     "print(Decimal(4567).quantize(Decimal('1E2'), rounding=ROUND_HALF_UP))", "4600"),
+    ("answer = round(2.5)", "2"),  # banker's rounding: why the prompts forbid round()
+])
+def test_round_half_up_pattern(code, expected):
+    result = run_code(code)
+    assert result.ok and result.answer == expected, result
