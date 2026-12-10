@@ -5,7 +5,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from answer_format import (answer_form, apply_form_rules, evaluate_form_rules, form_rules, form_shares, to_form)
+from answer_format import (answer_form, apply_form_rules, evaluate_form_rules, form_rules, form_shares,
+                           statement_form, to_form)
 
 ROOT = Path(__file__).resolve().parents[1]
 TRAIN_CSV, VAL_IDS = ROOT / "data" / "train.csv", ROOT / "results" / "val_ids.json"
@@ -71,3 +72,29 @@ def test_rules_from_train_never_change_a_train_gold_answer(ignore_integers):
     assert rules  # at least one decimal skill
     rewritten = apply_form_rules(train["answer"], train["skill"], rules)
     assert (pd.Series(rewritten, index=train.index) == train["answer"]).all()
+
+
+@pytest.mark.parametrize("statement, form", [
+    ("Обчисли: 26,38 - 23,3", "decimal"),
+    ("Запиши неправильний дріб 25/2 мішаним числом.", "fraction"),
+    ("Скороти дріб 18 / 24.", "fraction"),
+    ("Обчисли: 926 : 1000", "integer"),
+    ("Знайди середнє арифметичне чисел 16, 18, 23, 21 і 7.", "integer"),  # list commas have a space
+])
+def test_statement_form(statement, form):
+    assert statement_form(statement) == form
+
+
+@pytest.mark.skipif(not TRAIN_CSV.exists(), reason="data/train.csv not downloaded")
+def test_statement_form_rules_from_train():
+    train = pd.read_csv(TRAIN_CSV, dtype={"id": str, "answer": str})
+    train = train[~train["id"].isin(set(json.loads(VAL_IDS.read_text())))]
+    train = train.assign(statement_form=train["statement"].map(statement_form))
+    rules = form_rules(train, ignore_integers=True, key="statement_form")
+    assert rules == {"decimal": "decimal", "fraction": "fraction", "integer": "fraction"}
+    rewritten = apply_form_rules(train["answer"], train["statement_form"], rules)
+    assert (pd.Series(rewritten, index=train.index) == train["answer"]).all()
+    res = pd.DataFrame({"pred": ["0.926", "3.08"], "answer": ["463/500", "3.08"], "correct": [False, True],
+                        "statement_form": ["integer", "decimal"], "typical_errors": ["[]", "[]"]})
+    report = evaluate_form_rules(res, rules, key="statement_form")
+    assert (report["val_acc_with"], report["format_errors_fixed"], report["correct_broken"]) == (1.0, 1, 0)
