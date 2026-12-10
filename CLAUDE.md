@@ -64,12 +64,13 @@ src/answer_utils.py                    answer extraction, normalization, scoring
 src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, dataset, data)
 tests/                                 pytest for src/
 notebooks/NN_name.ipynb                one Kaggle notebook per step
-kaggle/NN_name/kernel-metadata.json    one per notebook; code_file = ../../notebooks/NN_name.ipynb
+kaggle/<kernel>/kernel-metadata.json   one folder per Kaggle kernel; code_file = ../../notebooks/NN_name.ipynb
+kaggle/<kernel>/params.json            values injected after the notebook's "parameters" cell (e.g. MODEL_ID)
 kaggle/hw4-src/dataset-metadata.json   the private dataset <kaggle-username>/hw4-src
 scripts/                               one-off local scripts (make_val_split.py)
 results/results.jsonl                  experiment log, one JSON line per evaluation
 results/val_ids.json                   fixed validation split
-results/val_outputs/                   raw validation outputs per run (CSV)
+results/raw/                           raw val/test outputs per run (CSV; files > 5 MB are gitignored)
 results/submissions/                   submission CSVs
 train_data/                            generated training data shipped in the dataset (create when needed)
 data/, outputs/                        gitignored: competition data, downloaded kernel outputs
@@ -82,25 +83,30 @@ data/, outputs/                        gitignored: competition data, downloaded 
   imports from it with `sys.path.append` (the `find_input_dir` cell of `01_baseline`). No copy-pasted utils, no
   `%%writefile`.
 - Each dataset version replaces the whole file set. `kaggle_utils.dataset_files()` defines it; keep it complete.
-- New notebook: copy `kaggle/01_baseline/` to `kaggle/NN_name/` and change `id`, `title` (it must slugify to the id)
-  and `code_file`. Keep the competition and dataset sources, `enable_gpu`, `enable_internet`, `is_private` and
+- One notebook can back several kernels (one model per kernel): the notebook has a cell tagged `parameters`, and
+  `push` injects `KERNEL` plus `kaggle/<kernel>/params.json` right after it. Kernels: `hw4-NN-step-model`
+  (e.g. `hw4-01-baseline-gemma`, `hw4-01-baseline-mamay`).
+- New kernel: copy a `kaggle/<kernel>/` folder and change `id`, `title` (it must slugify to the id), `code_file` and
+  `params.json`. Keep the competition and dataset sources, `enable_gpu`, `enable_internet`, `is_private` and
   `machine_shape: NvidiaTeslaT4` (GPU T4 x2; `push` also passes `--accelerator NvidiaTeslaT4`).
-- `HF_TOKEN` is a Kaggle secret. The CLI cannot attach secrets, so the user enables it once per notebook in the
-  Kaggle editor (Add-ons → Secrets).
+  `tests/test_kaggle_utils.py` checks every kernel folder.
+- `google/gemma-3-4b-it` is gated: its kernels need the Kaggle secret `HF_TOKEN`. The CLI cannot attach secrets, so
+  create a new Gemma kernel with `push <kernel> --no-run`, ask the user to switch the secret on in the Kaggle editor
+  (Add-ons → Secrets), then push again. MamayLM is not gated.
 
 ```bash
 python -m pytest -q                                   # before every dataset version and commit
 python src/kaggle_utils.py dataset-version -m "..."   # only after src/, val_ids.json or train_data/ changed
-python src/kaggle_utils.py push 01_baseline           # push + run on GPU T4 x2
-python src/kaggle_utils.py wait 01_baseline
-python src/kaggle_utils.py collect 01_baseline        # outputs/01_baseline/ -> results/
+python src/kaggle_utils.py push hw4-01-baseline-mamay      # render + push + run on GPU T4 x2
+python src/kaggle_utils.py wait hw4-01-baseline-mamay
+python src/kaggle_utils.py collect hw4-01-baseline-mamay   # outputs/<kernel>/ -> results/raw, submissions, log
 ```
 
 ## Logging
 
 - Every evaluation appends one JSON line to `results/results.jsonl` with `time, notebook, model, prompt/strategy,
   decoding params, val_acc, n_val, per_skill, typical_error_share, notes`.
-- Save raw validation outputs as CSV (`val_<tag>.csv`, filed into `results/val_outputs/` by `collect`).
+- Save raw validation outputs as CSV (`val_<tag>.csv`, filed into `results/raw/` by `collect`).
 - Report tables come from `results.jsonl`.
 
 ## Code quality (graded)

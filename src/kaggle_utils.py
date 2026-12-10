@@ -4,11 +4,13 @@ Run on your machine from the repo root (not inside Kaggle notebooks):
     python src/kaggle_utils.py download-data                 # competition data -> data/
     python src/kaggle_utils.py dataset-create                # first upload of <user>/hw4-src
     python src/kaggle_utils.py dataset-version -m "message"  # after changing src/, val_ids.json or train_data/
-    python src/kaggle_utils.py push 01_baseline              # push + run on GPU T4 x2
-    python src/kaggle_utils.py wait 01_baseline              # poll until the run finishes
-    python src/kaggle_utils.py collect 01_baseline           # download outputs, file them into results/
+    python src/kaggle_utils.py push hw4-01-baseline-gemma    # push + run on GPU T4 x2
+    python src/kaggle_utils.py wait hw4-01-baseline-gemma    # poll until the run finishes
+    python src/kaggle_utils.py collect hw4-01-baseline-gemma # download outputs, file them into results/
 
-Notebook names are folder names under kaggle/ (each holds a kernel-metadata.json).
+Kernel names are folder names under kaggle/. Each holds kernel-metadata.json (code_file points to a notebook in
+notebooks/) and optionally params.json: values injected after the notebook's "parameters" cell at push time,
+so one notebook can back several kernels (e.g. one per model).
 """
 from __future__ import annotations
 
@@ -97,21 +99,62 @@ def version_dataset(message: str) -> str:
     return _upload_dataset("version", "-m", message)
 
 
-# ---------------- kernels (one per notebook) ----------------
+# ---------------- kernels ----------------
+def kernel_metadata(name: str) -> dict:
+    return json.loads((KAGGLE_DIR / name / "kernel-metadata.json").read_text())
+
+
 def kernel_id(name: str) -> str:
     """'<user>/<slug>' from kaggle/<name>/kernel-metadata.json."""
-    return json.loads((KAGGLE_DIR / name / "kernel-metadata.json").read_text())["id"]
+    return kernel_metadata(name)["id"]
+
+
+def _has_tag(cell: dict, tag: str) -> bool:
+    return tag in cell.get("metadata", {}).get("tags", [])
+
+
+def render_notebook(nb: dict, params: dict, kernel: str) -> dict:
+    """Copy of `nb` with a cell assigning KERNEL and `params` right after the cell tagged "parameters".
+
+    A cell injected by an earlier render (tag "injected-parameters") is replaced, not stacked.
+    """
+    cells = [c for c in nb["cells"] if not _has_tag(c, "injected-parameters")]
+    idx = next((i for i, c in enumerate(cells) if _has_tag(c, "parameters")), None)
+    if idx is None:
+        raise ValueError('notebook has no cell tagged "parameters"')
+    lines = [f"# Parameters injected by kaggle_utils for kernel {kernel}", f"KERNEL = {kernel!r}"]
+    lines += [f"{key} = {value!r}" for key, value in params.items()]
+    injected = {"cell_type": "code", "id": "injected-parameters", "metadata": {"tags": ["injected-parameters"]},
+                "execution_count": None, "outputs": [], "source": "\n".join(lines)}
+    return {**nb, "cells": cells[:idx + 1] + [injected] + cells[idx + 1:]}
+
+
+def stage_kernel(name: str) -> Path:
+    """Temporary push folder: the rendered notebook plus metadata whose code_file points to it."""
+    meta = kernel_metadata(name)
+    params_file = KAGGLE_DIR / name / "params.json"
+    params = json.loads(params_file.read_text()) if params_file.exists() else {}
+    notebook = json.loads((KAGGLE_DIR / name / meta["code_file"]).read_text(encoding="utf-8"))
+    stage = Path(tempfile.mkdtemp(prefix=f"{name}-"))
+    (stage / f"{name}.ipynb").write_text(
+        json.dumps(render_notebook(notebook, params, name), ensure_ascii=False), encoding="utf-8")
+    (stage / "kernel-metadata.json").write_text(json.dumps({**meta, "code_file": f"{name}.ipynb"}, indent=2))
+    return stage
 
 
 def push_notebook(name: str, accelerator: str = ACCELERATOR, timeout_s: int | None = None,
                   no_run: bool = False) -> str:
-    """Push notebooks/<name>.ipynb as a new kernel version and start a run on `accelerator`."""
-    args = ["kernels", "push", "-p", str(KAGGLE_DIR / name), "--accelerator", accelerator]
+    """Push kernel `name` (its notebook rendered with params.json) as a new version and run it on `accelerator`."""
+    args = ["kernels", "push", "--accelerator", accelerator]
     if timeout_s:
         args += ["--timeout", str(timeout_s)]
     if no_run:
         args.append("--no-run")
-    return kaggle(*args)
+    stage = stage_kernel(name)
+    try:
+        return kaggle(*args, "-p", str(stage))
+    finally:
+        shutil.rmtree(stage)
 
 
 def kernel_status(name: str) -> str:
@@ -154,15 +197,15 @@ def append_new_lines(src: Path, dst: Path) -> int:
 
 
 def collect_run(name: str) -> dict[str, int]:
-    """Download a finished run and file it: results.jsonl lines, raw val CSVs, submissions."""
+    """Download a finished run and file it: raw val/test CSVs -> results/raw/, submissions, results.jsonl lines."""
     out = download_output(name)
-    val_dir, sub_dir = RESULTS_DIR / "val_outputs", RESULTS_DIR / "submissions"
-    val_dir.mkdir(exist_ok=True)
+    raw_dir, sub_dir = RESULTS_DIR / "raw", RESULTS_DIR / "submissions"
+    raw_dir.mkdir(exist_ok=True)
     sub_dir.mkdir(exist_ok=True)
-    copied = {"val_outputs": 0, "submissions": 0, "log_lines": 0}
-    for f in out.glob("val_*.csv"):
-        shutil.copy2(f, val_dir / f.name)
-        copied["val_outputs"] += 1
+    copied = {"raw": 0, "submissions": 0, "log_lines": 0}
+    for f in [*out.glob("val_*.csv"), *out.glob("test_raw_*.csv")]:
+        shutil.copy2(f, raw_dir / f.name)
+        copied["raw"] += 1
     for f in out.glob("submission_*.csv"):
         shutil.copy2(f, sub_dir / f.name)
         copied["submissions"] += 1
