@@ -1,0 +1,121 @@
+# CLAUDE.md — UCU AI 2026 · Homework 4
+
+Make a 4B LLM solve Ukrainian grade-5 math problems. Kaggle competition
+`ukrainian-school-math-slm-hw4-ucu-ai-2026`. The report is `report.md`, published as a site by the course template.
+
+## Protected template files
+
+Never modify `index.html`, `assets/`, `.github/`, `.nojekyll` or `README.md`: changing them annuls the grade.
+Only `report.md`, `images/` and new folders may change (plus the root files `CLAUDE.md` and `.gitignore`).
+
+## Task rules
+
+- Answers to test problems come only from `google/gemma-3-4b-it` or `INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0`,
+  base or fine-tuned by us.
+- Qwen3 may ONLY be a teacher that generates training data. It never answers test problems.
+- The model must solve the problem. Executing model-written Python/expressions is allowed. Hand-written solvers,
+  regexes or templates that compute answers without the model are forbidden. (`answer_utils.py` only extracts and
+  formats the answer the model wrote.)
+- No proprietary LLMs for data or labels. This includes Claude: never write training examples, solutions, few-shot
+  demonstrations or labels yourself. Data comes from `train.csv` (non-val rows) or from Qwen3 / the allowed models
+  running on Kaggle.
+- No external copies of the Kmit Math 5 dataset or its generators.
+- No use of test answers in any form.
+
+## Data
+
+- `train.csv`, 1526 rows: `id, skill, skill_title, statement, answer, steps, hints, typical_errors`
+  (`typical_errors` is a JSON list of `{id, value, explanation}`).
+- `test.csv`, 3561 rows: `id, skill, skill_title, statement`. 29 skills, the same set in train and test.
+- Statements use comma decimals (`17,7`) and `×` for multiplication.
+- Local copy in `data/` (gitignored): `python src/kaggle_utils.py download-data`.
+  Read CSVs with `dtype={"id": str}`.
+
+## Answers and submissions
+
+- Canonical answer: integer `1220`; decimal with a dot and no trailing zeros `17.7`; fraction `a/b` in lowest terms `9/10`.
+- Always normalize with `src/answer_utils.py` (`extract_answer`, `normalize`, `is_correct`, `parse_list`). Never
+  re-implement it in a notebook. To change it, edit `src/`, add a test, run pytest and version the dataset.
+- Submission: `id,answer` with all 3561 rows in `sample_submission.csv` order. Keep submitted files in
+  `results/submissions/`.
+- Kaggle allows 5 submissions per day.
+
+## Validation
+
+- The fixed split `results/val_ids.json` (400 train rows, stratified by skill, seed 42, made by
+  `scripts/make_val_split.py`; never regenerate it) is used for EVERY comparison.
+- Val rows are never used for few-shot examples, teacher data, synthetic-data seeds or training. Only the other
+  1126 train rows may be used for those.
+- Per-skill val accuracy is noisy (4–16 rows per skill, ~14 on average): compare methods on overall accuracy and
+  use per-skill numbers only for error analysis.
+
+## Compute
+
+- All GPU work runs on Kaggle. Never run models or anything heavy locally.
+- Kaggle T4 x2: 16 GB each, no bfloat16, so use float16. Gemma 3 can overflow in fp16: always smoke-test that
+  outputs are not empty or garbled, and fall back to float32 with tensor parallel 2.
+- Budget: 30 GPU hours per week, 12 hours per session.
+- Inference: vLLM with batched prompts. One model per kernel run.
+
+## Repo layout
+
+```
+src/answer_utils.py                    answer extraction, normalization, scoring (tested)
+src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, dataset, data)
+tests/                                 pytest for src/
+notebooks/NN_name.ipynb                one Kaggle notebook per step
+kaggle/NN_name/kernel-metadata.json    one per notebook; code_file = ../../notebooks/NN_name.ipynb
+kaggle/hw4-src/dataset-metadata.json   the private dataset <kaggle-username>/hw4-src
+scripts/                               one-off local scripts (make_val_split.py)
+results/results.jsonl                  experiment log, one JSON line per evaluation
+results/val_ids.json                   fixed validation split
+results/val_outputs/                   raw validation outputs per run (CSV)
+results/submissions/                   submission CSVs
+train_data/                            generated training data shipped in the dataset (create when needed)
+data/, outputs/                        gitignored: competition data, downloaded kernel outputs
+```
+
+## Kaggle workflow
+
+- Shared code reaches Kaggle only through the private dataset `hw4-src`: a flat copy of `src/*.py`,
+  `results/val_ids.json` and the files in `train_data/`. Every notebook attaches it in `kernel-metadata.json` and
+  imports from it with `sys.path.append` (the `find_input_dir` cell of `01_baseline`). No copy-pasted utils, no
+  `%%writefile`.
+- Each dataset version replaces the whole file set. `kaggle_utils.dataset_files()` defines it; keep it complete.
+- New notebook: copy `kaggle/01_baseline/` to `kaggle/NN_name/` and change `id`, `title` (it must slugify to the id)
+  and `code_file`. Keep the competition and dataset sources, `enable_gpu`, `enable_internet`, `is_private` and
+  `machine_shape: NvidiaTeslaT4` (GPU T4 x2; `push` also passes `--accelerator NvidiaTeslaT4`).
+- `HF_TOKEN` is a Kaggle secret. The CLI cannot attach secrets, so the user enables it once per notebook in the
+  Kaggle editor (Add-ons → Secrets).
+
+```bash
+python -m pytest -q                                   # before every dataset version and commit
+python src/kaggle_utils.py dataset-version -m "..."   # only after src/, val_ids.json or train_data/ changed
+python src/kaggle_utils.py push 01_baseline           # push + run on GPU T4 x2
+python src/kaggle_utils.py wait 01_baseline
+python src/kaggle_utils.py collect 01_baseline        # outputs/01_baseline/ -> results/
+```
+
+## Logging
+
+- Every evaluation appends one JSON line to `results/results.jsonl` with `time, notebook, model, prompt/strategy,
+  decoding params, val_acc, n_val, per_skill, typical_error_share, notes`.
+- Save raw validation outputs as CSV (`val_<tag>.csv`, filed into `results/val_outputs/` by `collect`).
+- Report tables come from `results.jsonl`.
+
+## Code quality (graded)
+
+- Structured code: functions, with shared code in `src/`; no copy-paste between notebooks.
+- No long unfiltered printouts in notebooks: print at most a few truncated examples.
+- No runtime errors left in committed notebooks.
+
+## Commits
+
+- Small commits with descriptive messages.
+- Commit as the user only (their git `user.name` / `user.email`). Never add Claude as an author or co-author: no
+  `Co-Authored-By: Claude` trailer and no "Generated with Claude Code" line in commits or PRs.
+
+## Deadlines (Kyiv time)
+
+- Kaggle final submission selection: 2026-12-12 23:59.
+- Repo and report: 2026-12-13 23:59. Any push after that makes the whole homework late, so never push after it.

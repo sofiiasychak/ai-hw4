@@ -1,0 +1,27 @@
+# competition data (download with: kaggle competitions download ...)
+data/
+
+# kernel outputs downloaded from Kaggle (copy what matters into results/)
+outputs/
+
+# model weights and checkpoints
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+checkpoints/
+models/
+
+# secrets
+.env
+kaggle.json
+access_token
+
+# python / jupyter / os
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
