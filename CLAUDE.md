@@ -39,6 +39,9 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
 - Submission: `id,answer` with all 3561 rows in `sample_submission.csv` order. Keep submitted files in
   `results/submissions/`.
 - Kaggle allows 5 submissions per day.
+- Answer-form normalization (`src/answer_format.py`) may rewrite the model's value in its skill's form (terminating
+  fraction -> decimal in decimal skills, decimal -> fraction in fraction skills). Rules are fitted on non-val train
+  answers only. Report it as normalization, not solving, with val accuracy with and without it.
 
 ## Validation
 
@@ -56,6 +59,7 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
   outputs are not empty or garbled, and fall back to float32 with tensor parallel 2.
 - Budget: 30 GPU hours per week, 12 hours per session.
 - Inference: vLLM with batched prompts. One model per kernel run.
+- One GPU run at a time: push the next kernel only after the previous run has finished and been collected.
 
 ## Repo layout
 
