@@ -18,7 +18,7 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
   formats the answer the model wrote.)
 - No proprietary LLMs for data or labels. This includes Claude: never write training examples, solutions, few-shot
   demonstrations or labels yourself. Data comes from `train.csv` (non-val rows) or from Qwen3 / the allowed models
-  running on Kaggle.
+  running on Kaggle (or, for the Step 3 teacher data, on Google Colab).
 - No external copies of the Kmit Math 5 dataset or its generators.
 - No use of test answers in any form.
 
@@ -54,7 +54,9 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
 
 ## Compute
 
-- All GPU work runs on Kaggle. Never run models or anything heavy locally.
+- All GPU work runs on Kaggle. Never run models or anything heavy locally. Exception (user decision, 2026-12-10):
+  the Step 3 teacher data (Qwen3-4B, float16, one T4) is generated on Google Colab with
+  `colab/03_teacher_colab.ipynb`, in parallel with Kaggle runs. It never touches the Kaggle queue.
 - Kaggle T4 x2: 16 GB each, no bfloat16, so use float16. Gemma 3 can overflow in fp16: always smoke-test that
   outputs are not empty or garbled, and fall back to float32 with tensor parallel 2.
 - Budget: 30 GPU hours per week, 12 hours per session.
@@ -73,12 +75,15 @@ src/predict.py                         outputs -> answers (text or executed code
 src/tool_exec.py                       sandboxed execution of model-written Python
 src/error_analysis.py                  metrics, error categories, misconceptions, McNemar
 src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, dataset, data)
+src/teacher.py                         teacher prompts (= student tool_cot prompt), verification, SFT selection, stats
 tests/                                 pytest for src/
 notebooks/NN_name.ipynb                one Kaggle notebook per step
 kaggle/<kernel>/kernel-metadata.json   one folder per Kaggle kernel; code_file = ../../notebooks/NN_name.ipynb
 kaggle/<kernel>/params.json            values injected after the notebook's "parameters" cell (e.g. MODEL_ID)
 kaggle/hw4-src/dataset-metadata.json   the private dataset <kaggle-username>/hw4-src
-scripts/                               local scripts (make_val_split, analyze_run, dry_run_notebook)
+scripts/                               local scripts (make_val_split, analyze_run, dry_run_notebook, prompting_report,
+                                       make_colab_bundle, dry_run_colab, teacher_report)
+colab/03_teacher_colab.ipynb           Step 3 teacher generation on Colab; colab/bundle.zip is gitignored (train data)
 results/results.jsonl                  experiment log, one JSON line per evaluation
 results/val_ids.json                   fixed validation split
 results/raw/                           raw val/test outputs per run (CSV; files > 5 MB are gitignored)
