@@ -1,0 +1,80 @@
+"""Re-verify the Colab teacher outputs locally and write the stats and the SFT file (CPU only).
+
+    python scripts/teacher_report.py [--data-dir data] [--results-dir results] [--train-data-dir train_data]
+
+Reads data/teacher_raw.jsonl and data/teacher_sft.jsonl (and data/teacher_log.json if present), re-runs every check
+of teacher.verify with gold answers and steps from data/train.csv (not from the Colab file), compares the flags and
+the selected solutions with Colab's, then writes results/teacher_stats.md and train_data/teacher_sft.jsonl (the
+locally re-derived selection). Fails if any teacher row is a validation row.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT / "src"))
+from hw4_data import split_val  # noqa: E402
+from teacher import read_jsonl, select_sft, stats_markdown, verify_many  # noqa: E402
+
+
+def reverify(raw: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+    """raw with every check re-run locally; Colab's flags kept as colab_ok / colab_reasons."""
+    info = rows.set_index("id")
+    items = [{"text": r["text"], "gold": info.at[r["id"], "answer"], "steps": info.at[r["id"], "steps"],
+              "n_tokens": r["n_tokens"]} for r in raw.to_dict("records")]
+    checks = pd.DataFrame(verify_many(items), index=raw.index)
+    out = raw.rename(columns={"ok": "colab_ok", "reasons": "colab_reasons"}).drop(
+        columns=[c for c in checks.columns if c in raw.columns and c not in ("ok", "reasons")])
+    return pd.concat([out, checks], axis=1)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
+    parser.add_argument("--train-data-dir", type=Path, default=ROOT / "train_data")
+    args = parser.parse_args()
+
+    train = pd.read_csv(args.data_dir / "train.csv", dtype={"id": str, "answer": str}, keep_default_na=False)
+    rows, val = split_val(train, ROOT / "results" / "val_ids.json")
+    raw = read_jsonl(args.data_dir / "teacher_raw.jsonl").drop_duplicates(["id", "pass", "sample"], keep="last")
+    colab_sft = read_jsonl(args.data_dir / "teacher_sft.jsonl")
+    for name, df in (("teacher_raw", raw), ("teacher_sft", colab_sft)):
+        leaked = set(df["id"]) & set(val["id"])
+        assert not leaked, f"{name} has {len(leaked)} validation rows"
+        assert set(df["id"]) <= set(rows["id"]), f"{name} has ids that are not in train.csv"
+
+    checked = reverify(raw, rows)
+    mismatch = checked[checked["ok"] != checked["colab_ok"].astype(bool)]
+    sft = select_sft(checked, rows)
+    key = ["id", "solution"]
+    same_sft = (len(sft) == len(colab_sft)
+                and sft[key].sort_values(key).reset_index(drop=True).equals(
+                    colab_sft[key].sort_values(key).reset_index(drop=True)))
+    log_path = args.data_dir / "teacher_log.json"
+    timings = json.loads(log_path.read_text()).get("timings") if log_path.exists() else None
+    md = stats_markdown(checked, sft, rows, timings)
+    md += "\n" + "\n".join(["## Local re-verification", "",
+                     f"- every sample re-checked locally with `teacher.verify` (gold and steps from data/train.csv): "
+                     f"{len(mismatch)} of {len(checked)} flags differ from Colab's",
+                     f"- re-derived teacher_sft.jsonl {'equals' if same_sft else 'DIFFERS from'} Colab's "
+                     f"({len(sft)} vs {len(colab_sft)} examples)",
+                     f"- train-part problems attempted: {raw['id'].nunique()} of {len(rows)}",
+                     "- validation rows in the teacher files: 0 (asserted)", ""])
+    args.results_dir.mkdir(parents=True, exist_ok=True)
+    (args.results_dir / "teacher_stats.md").write_text(md)
+    args.train_data_dir.mkdir(parents=True, exist_ok=True)
+    sft.to_json(args.train_data_dir / "teacher_sft.jsonl", orient="records", lines=True, force_ascii=False)
+
+    print(f"samples {len(checked)} | verified {int(checked['ok'].sum())} | flags differing from Colab: {len(mismatch)}"
+          f" | SFT {len(sft)} examples, {sft['id'].nunique()}/{len(rows)} problems | same as Colab: {same_sft}")
+    for r in mismatch.head(3).to_dict("records"):
+        print(f"  {r['id']} pass {r['pass']} sample {r['sample']}: colab {r['colab_reasons']} -> local {r['reasons']}")
+    print("wrote", args.results_dir / "teacher_stats.md", args.train_data_dir / "teacher_sft.jsonl")
+
+
+if __name__ == "__main__":
+    main()
