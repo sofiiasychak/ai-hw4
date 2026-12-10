@@ -101,9 +101,14 @@ data/, outputs/                        gitignored: competition data, downloaded 
   `params.json`. Keep the competition and dataset sources, `enable_gpu`, `enable_internet`, `is_private` and
   `machine_shape: NvidiaTeslaT4` (GPU T4 x2; `push` also passes `--accelerator NvidiaTeslaT4`).
   `tests/test_kaggle_utils.py` checks every kernel folder.
-- `google/gemma-3-4b-it` is gated: its kernels need the Kaggle secret `HF_TOKEN`. The CLI cannot attach secrets, so
-  create a new Gemma kernel with `push <kernel> --no-run`, ask the user to switch the secret on in the Kaggle editor
-  (Add-ons → Secrets), then push again. MamayLM is not gated.
+- Kaggle secrets (e.g. `HF_TOKEN`) do NOT reach CLI-pushed runs: `UserSecretsClient` fails with "Connection error
+  trying to communicate with service" even when the secret is attached. So `google/gemma-3-4b-it` (gated on Hugging
+  Face) comes from its Kaggle Models copy: Gemma kernels list `google/gemma-3/transformers/gemma-3-4b-it/1` in
+  `model_sources` (the user accepted the Gemma license on kaggle.com/models/google/gemma-3), and
+  `llm_runtime.find_local_model` loads the mounted folder. MamayLM is not gated and downloads from Hugging Face.
+- Hugging Face publishing (Step 5) runs from the user's machine, not from Kaggle: the training kernel saves the LoRA
+  adapter + model card to its output, we download it with `kaggle kernels output`, and upload it with `hf upload`
+  after the user has run `hf auth login` locally. Never put an HF token into a notebook, dataset or the repo.
 
 ```bash
 python -m pytest -q                                   # before every dataset version and commit

@@ -16,5 +16,7 @@
     "ukrainian-school-math-slm-hw4-ucu-ai-2026"
   ],
   "kernel_sources": [],
-  "model_sources": []
+  "model_sources": [
+    "google/gemma-3/transformers/gemma-3-4b-it/1"
+  ]
 }
