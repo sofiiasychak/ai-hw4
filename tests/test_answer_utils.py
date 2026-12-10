@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from answer_utils import extract_answer, is_correct, normalize, parse_list
+from answer_utils import extract_answer, is_correct, majority_vote, normalize, parse_list
 
 TRAIN_CSV = Path(__file__).resolve().parents[1] / "data" / "train.csv"
 
@@ -120,3 +120,18 @@ def test_train_gold_answers_are_canonical_and_typical_errors_parse():
     gold = train["answer"].astype(str)
     assert (gold.map(normalize) == gold).all()
     assert train["typical_errors"].map(parse_list).map(len).gt(0).all()
+
+
+@pytest.mark.parametrize(
+    "answers, expected",
+    [
+        (["5", "5", "6"], ("5", 2 / 3)),
+        (["0,50", "0.5", "1/2"], ("0.5", 2 / 3)),  # same canonical form votes together; 1/2 is a different form
+        (["7", "8"], ("7", 1 / 2)),               # tie: first seen wins
+        ([None, None, "3"], ("3", 1 / 3)),        # missing answers never win but count in the share
+        ([None, "немає"], (None, 0.0)),
+        ([], (None, 0.0)),
+    ],
+)
+def test_majority_vote(answers, expected):
+    assert majority_vote(answers) == expected

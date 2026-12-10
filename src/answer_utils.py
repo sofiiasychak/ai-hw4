@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 
@@ -89,6 +90,19 @@ def extract_answer(text: str) -> str | None:
 
 def is_correct(pred, gold) -> bool:
     return pred is not None and normalize(pred) == normalize(gold)
+
+
+def majority_vote(answers) -> tuple[str | None, float]:
+    """Self-consistency vote over sampled answers.
+
+    Answers are normalized first, so "0,50" and "0.5" count as the same vote; None (no answer) never wins.
+    Ties go to the answer seen first. Returns (answer, its share of all samples).
+    """
+    votes = [a for a in (normalize(x) for x in answers) if a is not None]
+    if not votes:
+        return None, 0.0
+    answer, count = Counter(votes).most_common(1)[0]
+    return answer, count / len(answers)
 
 
 def parse_list(cell) -> list[str]:
