@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import time
 import urllib.request
+from pathlib import Path
 from typing import Callable
 
 FP32_ATTENTION = {"backend": "FLEX_ATTENTION", "flex_attn_block_m": 16, "flex_attn_block_n": 16}
@@ -36,6 +37,21 @@ def load_hf_token() -> bool:
     except Exception as e:  # not on Kaggle, secret not attached, or the secrets service unreachable
         print("HF_TOKEN secret not loaded:", type(e).__name__, str(e)[:160])  # message only, no token
         return False
+
+
+def find_local_model(model_id: str, root="/kaggle/input") -> Path | None:
+    """Folder of a Kaggle Models copy of `model_id` attached as a model source (e.g. .../gemma-3-4b-it/1), if any.
+
+    Kaggle's copy of a gated model needs no HF token: the license is accepted once on the Kaggle model page.
+    """
+    root, name = Path(root), model_id.split("/")[-1].lower()
+    if not root.exists():
+        return None
+    for config in sorted(root.rglob("config.json")):
+        folder = config.parent
+        if name in str(folder).lower() and (folder / "tokenizer_config.json").exists():
+            return folder
+    return None
 
 
 def check_model_access(model_id: str) -> None:

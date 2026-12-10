@@ -74,3 +74,15 @@ def test_load_hf_token_outside_kaggle_returns_false(monkeypatch, capsys):
     monkeypatch.delenv("HF_TOKEN", raising=False)
     assert load_hf_token() is False
     assert "HF_TOKEN secret not loaded" in capsys.readouterr().out
+
+
+def test_find_local_model(tmp_path):
+    from llm_runtime import find_local_model
+    model_dir = tmp_path / "gemma-3" / "transformers" / "gemma-3-4b-it" / "1"
+    model_dir.mkdir(parents=True)
+    (model_dir / "config.json").write_text("{}")
+    assert find_local_model("google/gemma-3-4b-it", tmp_path) is None     # no tokenizer: not a model folder
+    (model_dir / "tokenizer_config.json").write_text("{}")
+    assert find_local_model("google/gemma-3-4b-it", tmp_path) == model_dir
+    assert find_local_model("INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0", tmp_path) is None
+    assert find_local_model("google/gemma-3-4b-it", tmp_path / "missing") is None

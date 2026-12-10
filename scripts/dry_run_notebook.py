@@ -85,7 +85,7 @@ def dry_run(notebook: Path, overrides: dict, out_dir: Path) -> None:
     install_fake_vllm(dict(zip(train["statement"], train["answer"])))
     # what the skipped Kaggle inputs cell defines
     ns = {"os": os, "sys": sys, "time": time, "Path": Path, "T_START": time.time(),
-          "SRC_DIR": ROOT / "results", "DATA_DIR": ROOT / "data"}
+          "SRC_DIR": ROOT / "results", "DATA_DIR": ROOT / "data", "MODEL_PATH": None}
     for cell in json.loads(notebook.read_text())["cells"]:
         src = "".join(cell["source"])
         if cell["cell_type"] != "code" or "find_input_dir" in src or src.startswith("%%capture"):
