@@ -62,6 +62,8 @@ def install_fake_vllm(gold: dict[str, str]) -> None:
         def __init__(self, model, dtype, **kwargs):
             if dtype == "float16":  # what vLLM 0.35 does for Gemma 3
                 raise ValueError("The model type 'gemma3' does not support float16. Reason: Numerical instability.")
+            if kwargs.get("max_num_seqs", 0) > 512:  # --set MAX_NUM_SEQS=999 tests the "did not load" path
+                raise RuntimeError("CUDA out of memory (fake)")
 
         def chat(self, conversations, params, use_tqdm=False):
             outs = []
@@ -76,7 +78,7 @@ def install_fake_vllm(gold: dict[str, str]) -> None:
     vllm = types.ModuleType("vllm")
     vllm.__version__, vllm.LLM, vllm.SamplingParams = "fake", LLM, SamplingParams
     torch = types.ModuleType("torch")
-    torch.__version__, torch.cuda = "fake", types.SimpleNamespace(device_count=lambda: 2)
+    torch.__version__, torch.cuda = "fake", types.SimpleNamespace(device_count=lambda: 2, empty_cache=lambda: None)
     sys.modules.update(vllm=vllm, torch=torch)
 
 
