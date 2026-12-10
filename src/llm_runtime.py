@@ -1,0 +1,86 @@
+"""vLLM setup for Gemma 3 4B models on Kaggle GPU T4 x2, shared by every inference notebook.
+
+Why these settings (found on Kaggle, vLLM 0.35):
+  * vLLM refuses float16 for Gemma 3 (activation overflow), and T4 has no bfloat16, so the model runs in
+    float32 with tensor parallel 2 (~8 GiB of weights per GPU).
+  * The default Triton attention needs 80 KB shared memory per block for head_dim 256 in float32; T4 has 64 KB.
+    FlexAttention with 16x16 tiles needs ~48 KB.
+  * With vLLM's defaults (256 sequences, 4096 tokens) warm-up buffers and CUDA graphs left 0.04 GiB for the KV
+    cache, so ENGINE_ARGS caps the batch and the sequence length.
+
+vllm is imported inside load_llm, so this module also imports locally (tests) without vllm installed.
+"""
+from __future__ import annotations
+
+import time
+from typing import Callable
+
+FP32_ATTENTION = {"backend": "FLEX_ATTENTION", "flex_attn_block_m": 16, "flex_attn_block_n": 16}
+ENGINE_ARGS = {
+    "max_model_len": 3072,            # prompt (<= ~2000 tokens) + 1024 generated tokens
+    "max_num_seqs": 32,               # sampler warm-up and CUDA graphs scale with this
+    "max_num_batched_tokens": 2048,   # prefill chunk; longer prompts are chunked
+    "gpu_memory_utilization": 0.95,
+    "limit_mm_per_prompt": {"image": 0},  # text only: no vision memory
+}
+
+
+def attention_for(dtype: str) -> str:
+    return FP32_ATTENTION["backend"] if dtype == "float32" else "auto"
+
+
+def load_llm(model_id: str, dtype: str, n_gpus: int, seed: int, **overrides):
+    """A vLLM engine with ENGINE_ARGS (overridable) and, in float32, FlexAttention."""
+    from vllm import LLM
+
+    args = {**ENGINE_ARGS, **overrides}
+    if dtype == "float32":
+        args.setdefault("attention_config", FP32_ATTENTION)
+    return LLM(model=model_id, dtype=dtype, tensor_parallel_size=n_gpus, seed=seed, **args)
+
+
+def _try(load: Callable[[str], object], dtype: str):
+    """load(dtype), or None when vLLM refuses float16 for this model (a config check, before GPU memory is used)."""
+    try:
+        return load(dtype)
+    except ValueError as e:
+        if dtype != "float16" or "float16" not in str(e):
+            raise
+        print("vLLM refused float16:", str(e).strip().splitlines()[-1][:200])
+        return None
+
+
+def load_with_fallback(load: Callable[[str], object], dtype: str):
+    """(engine, dtype, note): try `dtype`; if vLLM refuses float16, load float32 instead.
+
+    The float32 engine is created outside the except block, so its errors are not chained to the refusal.
+    """
+    llm = _try(load, dtype)
+    if llm is not None:
+        return llm, dtype, ""
+    return load("float32"), "float32", f"fp16 refused by vLLM -> float32, {attention_for('float32')}"
+
+
+def kv_cache_tokens(llm) -> int | None:
+    """Tokens that fit in the KV cache (None if this vLLM version does not expose it)."""
+    try:
+        cache = llm.llm_engine.vllm_config.cache_config
+        return int(cache.num_gpu_blocks * cache.block_size)
+    except (AttributeError, TypeError):
+        return None
+
+
+def looks_garbled(text: str) -> bool:
+    """fp16 overflow in Gemma 3 shows up as empty output, pad/unk tokens or text without Ukrainian words."""
+    if len(text.strip()) < 20 or "<pad>" in text or "<unk>" in text:
+        return True
+    letters = [ch for ch in text if ch.isalpha()]
+    cyrillic = sum("Ѐ" <= ch <= "ӿ" for ch in letters)
+    return "Відповідь" not in text and (not letters or cyrillic / len(letters) < 0.3)
+
+
+def chat(llm, conversations: list, params) -> tuple[list[list[str]], float]:
+    """Batched chat generation: (n sampled texts per conversation, seconds)."""
+    t0 = time.time()
+    outs = llm.chat(conversations, params, use_tqdm=False)
+    return [[c.text for c in o.outputs] for o in outs], time.time() - t0

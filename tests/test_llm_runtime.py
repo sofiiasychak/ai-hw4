@@ -1,0 +1,69 @@
+import pytest
+
+from llm_runtime import ENGINE_ARGS, attention_for, kv_cache_tokens, load_with_fallback, looks_garbled
+
+
+def _loader(refuse_fp16=True, error=None):
+    calls = []
+
+    def load(dtype):
+        calls.append(dtype)
+        if error is not None:
+            raise error
+        if refuse_fp16 and dtype == "float16":
+            raise ValueError("The model type 'gemma3' does not support float16. Reason: Numerical instability.")
+        return f"engine-{dtype}"
+
+    return load, calls
+
+
+def test_fallback_to_float32_when_vllm_refuses_float16():
+    load, calls = _loader()
+    llm, dtype, note = load_with_fallback(load, "float16")
+    assert (llm, dtype, calls) == ("engine-float32", "float32", ["float16", "float32"])
+    assert "FLEX_ATTENTION" in note
+
+
+def test_no_fallback_when_float16_is_accepted():
+    load, calls = _loader(refuse_fp16=False)
+    assert load_with_fallback(load, "float16") == ("engine-float16", "float16", "")
+    assert calls == ["float16"]
+
+
+@pytest.mark.parametrize("error", [ValueError("not enough KV cache memory"), RuntimeError("float16 kernels")])
+def test_other_errors_are_not_swallowed(error):
+    load, _ = _loader(error=error)
+    with pytest.raises(type(error)):
+        load_with_fallback(load, "float16")
+
+
+def test_float32_failure_is_not_chained_to_the_fp16_refusal():
+    def load(dtype):
+        if dtype == "float16":
+            raise ValueError("float16 is not supported for gemma3")
+        raise RuntimeError("engine init failed")
+
+    with pytest.raises(RuntimeError) as info:
+        load_with_fallback(load, "float16")
+    assert info.value.__context__ is None
+
+
+def test_attention_and_engine_settings():
+    assert attention_for("float32") == "FLEX_ATTENTION" and attention_for("float16") == "auto"
+    assert ENGINE_ARGS["max_model_len"] >= 2048 + 1024
+    assert ENGINE_ARGS["max_num_batched_tokens"] <= ENGINE_ARGS["max_model_len"]
+
+
+def test_kv_cache_tokens_tolerates_missing_attributes():
+    assert kv_cache_tokens(object()) is None
+
+
+@pytest.mark.parametrize("text, bad", [
+    ("", True),
+    ("<pad><pad><pad><pad><pad><pad><pad>", True),
+    ("lorem ipsum dolor sit amet consectetur adipiscing", True),
+    ("Додамо числа: 12 + 5 = 17.\nВідповідь: 17", False),
+    ("Спочатку знайдемо суму двох чисел і перевіримо результат.", False),
+])
+def test_looks_garbled(text, bad):
+    assert looks_garbled(text) is bad
