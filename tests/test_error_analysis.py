@@ -1,0 +1,69 @@
+"""Tests for src/error_analysis.py on a small synthetic validation table."""
+import json
+
+import pandas as pd
+import pytest
+
+from error_analysis import (add_categories, compare_runs, error_breakdown, load_val_outputs, mcnemar_p, per_skill,
+                            summarize, typical_error_share, worst_skills)
+
+ERRS = json.dumps([{"id": "e1", "value": "12", "explanation": "..."}])
+
+
+@pytest.fixture
+def res():
+    rows = [  # id, skill, gold, pred, raw
+        ("a", "s1", "17.7", "17.7", "... Відповідь: 17,7"),
+        ("b", "s1", "1/2", "0.5", "... Відповідь: 0,5"),      # right value, wrong form
+        ("c", "s2", "10", "12", "... Відповідь: 12"),          # typical error
+        ("d", "s2", "10", None, "обірваний текст"),             # no answer line
+        ("e", "s2", "7", "8", "... Відповідь: 8"),             # other
+        ("f", "s3", "3", "3", "... Відповідь: 3"),
+    ]
+    df = pd.DataFrame(rows, columns=["id", "skill", "answer", "pred", "raw"])
+    df["typical_errors"] = ERRS
+    df["correct"] = df["pred"] == df["answer"]
+    return df
+
+
+def test_categories(res):
+    cats = add_categories(res).set_index("id")["category"].to_dict()
+    assert cats == {"a": "correct", "b": "format", "c": "typical_error", "d": "no_answer", "e": "other",
+                    "f": "correct"}
+    assert error_breakdown(res).to_dict() == {"format": 1, "typical_error": 1, "no_answer": 1, "other": 1}
+
+
+def test_summary(res):
+    s = summarize(res)
+    assert s["val_acc"] == round(2 / 6, 4) and s["n_val"] == 6
+    assert s["no_answer_rate"] == round(1 / 6, 4) and s["unparsed_rate"] == round(1 / 6, 4)
+    assert s["typical_error_share"] == 0.25 == round(typical_error_share(res), 3)
+
+
+def test_per_skill_worst_first(res):
+    table = per_skill(res)
+    assert list(table.index) == ["s2", "s1", "s3"]
+    assert table.loc["s2", "acc"] == 0 and table.loc["s2", "n"] == 3
+    assert list(worst_skills(res, k=2).index) == ["s2", "s1"]
+
+
+def test_mcnemar():
+    assert mcnemar_p([1] * 10, [0] * 10) == pytest.approx(2 / 1024)
+    assert mcnemar_p([1, 0], [0, 1]) == 1.0
+    assert mcnemar_p([1, 1], [1, 1]) == 1.0
+
+
+def test_compare_runs(res):
+    other = res.copy()
+    other["correct"] = [True, True, True, False, False, False]
+    cmp = compare_runs(res, other)
+    assert (cmp["only_a"], cmp["only_b"], cmp["n"]) == (1, 2, 6)
+
+
+def test_load_val_outputs_roundtrip(res, tmp_path):
+    path = tmp_path / "val_x.csv"
+    res.assign(id=["007", "b", "c", "d", "e", "f"]).to_csv(path, index=False)
+    back = load_val_outputs(path)
+    assert back["id"].iloc[0] == "007" and back["pred"].iloc[3] is None
+    assert back["correct"].tolist() == res["correct"].tolist()
+    assert summarize(back) == summarize(res)
