@@ -12,7 +12,9 @@ vllm is imported inside load_llm, so this module also imports locally (tests) wi
 """
 from __future__ import annotations
 
+import gc
 import os
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
@@ -121,3 +123,36 @@ def chat(llm, conversations: list, params) -> tuple[list[list[str]], float]:
     t0 = time.time()
     outs = llm.chat(conversations, params, use_tqdm=False)
     return [[c.text for c in o.outputs] for o in outs], time.time() - t0
+
+
+def shutdown(llm) -> None:
+    """Stop an engine's worker processes so another engine can load in this session (drop your references too)."""
+    core = getattr(getattr(llm, "llm_engine", None), "engine_core", None)
+    if core is not None and hasattr(core, "shutdown"):
+        core.shutdown()
+    gc.collect()
+    try:
+        import torch
+        torch.cuda.empty_cache()
+    except (ImportError, AttributeError, RuntimeError):
+        pass
+
+
+def gpu_memory_used_mib() -> list[int]:
+    """Memory in use per GPU, from nvidia-smi (creates no CUDA context in this process); [] without a GPU."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=30, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(x) for x in out.split()]
+
+
+def wait_gpus_free(max_used_mib: int = 1024, timeout_s: float = 180) -> list[int]:
+    """Wait until every GPU uses at most `max_used_mib` (worker processes of a stopped engine exit asynchronously)."""
+    t0 = time.time()
+    while True:
+        used = gpu_memory_used_mib()
+        if all(u <= max_used_mib for u in used) or time.time() - t0 > timeout_s:
+            return used
+        time.sleep(5)
