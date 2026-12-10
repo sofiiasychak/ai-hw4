@@ -1,0 +1,29 @@
+"""Tests for src/predict.py with fake model outputs (no model involved)."""
+from predict import predict, source_rates, vote_curve
+
+CODE_OK = "```python\nfrom decimal import Decimal\nanswer = Decimal('26.38') - Decimal('23.3')\nprint(answer)\n```\nВідповідь: 3.1"
+CODE_FAILS = "```python\nanswer = 1 / 0\n```\nВідповідь: 7"
+NO_CODE_NO_ANSWER = "не знаю"
+CODE_PRINTS_NOTHING = "```python\nx = 5\n```\nВідповідь: 5"
+
+
+def test_tool_answers_come_from_code_then_fallback():
+    pred = predict([CODE_OK, CODE_FAILS, NO_CODE_NO_ANSWER, CODE_PRINTS_NOTHING], tool=True, workers=2)
+    assert pred["pred"].tolist() == ["3.08", "7", None, "5"]          # code wins over the model's own 3.1
+    assert pred["source"].tolist() == ["code", "fallback", "none", "fallback"]
+    assert pred["code_ok"].tolist() == [True, False, False, True]
+    assert "ZeroDivisionError" in pred["exec_error"][1] and pred["exec_error"][3] == "no answer printed"
+    assert source_rates(pred) == {"code_rate": 0.25, "fallback_rate": 0.75}
+
+
+def test_text_strategies_read_the_answer_line():
+    pred = predict(["Обчислимо... Відповідь: 17,70", "нічого"], tool=False)
+    assert pred["pred"].tolist() == ["17.7", None] and pred["source"].tolist() == ["text", "none"]
+    assert source_rates(pred) == {"code_rate": None, "fallback_rate": None}
+
+
+def test_vote_curve_uses_first_n_samples_and_greedy_tie_break():
+    samples = [["1", "2", "2", "3", "3", "3", "1", "1"],   # n=4: 2 wins; n=8: 1 and 3 tie at 3 -> greedy 3
+               [None, "5", "5", "6", "6", "6", "6", "5"]]
+    curve = vote_curve(samples, greedy=["3", "5"], ns=(1, 4, 8))
+    assert curve[1] == ["1", None] and curve[4] == ["2", "5"] and curve[8] == ["3", "6"]
