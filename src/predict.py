@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from answer_utils import extract_answer, majority_vote
+from answer_format import to_form
+from answer_utils import extract_answer, majority_vote, normalize
 from tool_exec import execute_many
 
 SOURCES = ("code", "text", "fallback", "none")  # where an answer came from
@@ -49,3 +50,21 @@ def vote_curve(sample_preds: list[list], greedy: list, ns=(1, 4, 8)) -> dict[int
     """n -> majority vote over the first n samples of each question (ties -> the greedy answer)."""
     return {n: [majority_vote(samples[:n], prefer=g)[0] for samples, g in zip(sample_preds, greedy)]
             for n in ns}
+
+
+def sc_answers(sample_preds: list[list], greedy: list, forms: list, rules: dict[str, str]) -> pd.DataFrame:
+    """Self-consistency over normalized answers: every sampled answer and the greedy answer are rewritten in their
+    statement's form (`rules`: statement form -> answer form, answer_format.to_form), then majority-voted; a tie goes
+    to the greedy answer, and with no sampled answer at all the greedy answer is kept.
+
+    Returns one row per question: answer, share (votes of the winner / samples), greedy (normalized), agrees.
+    """
+    rows = []
+    for samples, g, form in zip(sample_preds, greedy, forms):
+        rule = rules.get(form)
+        g_norm = normalize(to_form(g, rule)) if g is not None else None
+        answer, share = majority_vote([to_form(a, rule) if a is not None else None for a in samples], prefer=g_norm)
+        if answer is None:
+            answer = g_norm
+        rows.append({"answer": answer, "share": round(share, 3), "greedy": g_norm, "agrees": answer == g_norm})
+    return pd.DataFrame(rows, columns=["answer", "share", "greedy", "agrees"])

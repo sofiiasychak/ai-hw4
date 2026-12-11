@@ -181,3 +181,26 @@ def wait_gpus_free(max_used_mib: int = 1024, timeout_s: float = 180) -> list[int
         if all(u <= max_used_mib for u in used) or time.time() - t0 > timeout_s:
             return used
         time.sleep(5)
+
+
+def merge_lora(base: str, adapter_dir, out_dir) -> tuple[Path, int]:
+    """Merge a PEFT LoRA adapter (e.g. the 04 SFT output) into its base model and save it for vLLM.
+
+    The base loads in float16 on the CPU (the GPUs stay free for vLLM); the processor (tokenizer, chat template) is
+    the base's. Raises if no adapter weight was loaded (all lora_B zero: module names did not match the base).
+    Returns (out_dir, number of LoRA modules with weights).
+    """
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+
+    model = AutoModelForImageTextToText.from_pretrained(base, torch_dtype=torch.float16, low_cpu_mem_usage=True)
+    model = PeftModel.from_pretrained(model, str(adapter_dir))
+    n_loaded = sum(1 for name, p in model.named_parameters() if "lora_B" in name and bool(p.detach().abs().sum() > 0))
+    if n_loaded == 0:
+        raise RuntimeError(f"no LoRA weight of {adapter_dir} was loaded into {base}")
+    model.merge_and_unload().save_pretrained(str(out_dir), safe_serialization=True)
+    AutoProcessor.from_pretrained(base).save_pretrained(str(out_dir))
+    del model
+    gc.collect()
+    return Path(out_dir), n_loaded

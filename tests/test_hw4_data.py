@@ -36,3 +36,16 @@ def test_make_submission_follows_sample_order(data_dir):
     assert sub.to_dict("list") == {"id": ["011", "010"], "answer": ["0", "17.7"]} and missing == 1
     with pytest.raises(AssertionError):
         make_submission(sample, ["010", "011"], ["17,7", "1"])
+
+
+def test_check_submission_rejects_order_duplicates_and_non_canonical_answers():
+    import pytest
+    from hw4_data import check_submission
+    sample = pd.DataFrame({"id": ["a", "b", "c"], "answer": ["0", "0", "0"]})
+    good = pd.DataFrame({"id": ["a", "b", "c"], "answer": ["1220", "17.7", "9/10"]})
+    assert check_submission(good, sample)["forms"] == {"integer": 1, "decimal": 1, "fraction": 1}
+    for bad in (good.iloc[[1, 0, 2]].reset_index(drop=True), good.assign(id=["a", "a", "c"]),
+                good.assign(answer=["1220", "17.70", "9/10"]), good.assign(answer=["1220", "17,7", "18/20"]),
+                good.iloc[:2]):
+        with pytest.raises(AssertionError):
+            check_submission(bad, sample)

@@ -38,3 +38,20 @@ def make_submission(sample_sub: pd.DataFrame, ids, answers) -> tuple[pd.DataFram
     assert (sub["id"].values == sample_sub["id"].values).all()
     assert not sub["answer"].str.contains(r"[ ,]").any(), "answers must be canonical (no spaces or commas)"
     return sub, n_missing
+
+
+def check_submission(sub: pd.DataFrame, sample_sub: pd.DataFrame) -> dict:
+    """Checks before a submission file is written (AssertionError otherwise): columns id,answer; one row per sample
+    id, unique, in sample_submission order; every answer canonical (answer_utils.normalize leaves it unchanged:
+    1220, 17.7, 9/10)."""
+    from answer_utils import normalize
+
+    assert list(sub.columns) == ["id", "answer"], f"columns {list(sub.columns)}"
+    assert len(sub) == len(sample_sub), f"{len(sub)} rows, expected {len(sample_sub)}"
+    assert sub["id"].is_unique, f"{int(sub['id'].duplicated().sum())} duplicate ids"
+    assert (sub["id"].astype(str).values == sample_sub["id"].astype(str).values).all(), "not in sample order"
+    bad = [a for a in sub["answer"] if not isinstance(a, str) or normalize(a) != a]
+    assert not bad, f"{len(bad)} answers not canonical, e.g. {bad[:3]}"
+    forms = sub["answer"].map(lambda a: "fraction" if "/" in a else "decimal" if "." in a else "integer")
+    return {"rows": len(sub), "unique_ids": True, "sample_order": True, "canonical": True,
+            "forms": forms.value_counts().to_dict()}
