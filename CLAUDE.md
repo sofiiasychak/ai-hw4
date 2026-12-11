@@ -79,13 +79,16 @@ src/tool_exec.py                       sandboxed execution of model-written Pyth
 src/error_analysis.py                  metrics, error categories, misconceptions, McNemar
 src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, dataset, data)
 src/teacher.py                         teacher prompts (= student tool_cot prompt), verification, SFT selection, stats
+src/sft.py                             SFT examples from verified teacher solutions, hold-out split, coverage, model card
+src/evaluate.py                        greedy val/test evaluation script (own process, e.g. after training)
 tests/                                 pytest for src/
 notebooks/NN_name.ipynb                one Kaggle notebook per step
 kaggle/<kernel>/kernel-metadata.json   one folder per Kaggle kernel; code_file = ../../notebooks/NN_name.ipynb
 kaggle/<kernel>/params.json            values injected after the notebook's "parameters" cell (e.g. MODEL_ID)
 kaggle/hw4-src/dataset-metadata.json   the private dataset <kaggle-username>/hw4-src
 scripts/                               local scripts (make_val_split, analyze_run, dry_run_notebook, prompting_report,
-                                       make_colab_bundle, dry_run_colab, teacher_report)
+                                       make_colab_bundle, dry_run_colab, teacher_report, tool_error_analysis,
+                                       dry_run_sft)
 colab/03_teacher_colab.ipynb           Step 3 teacher generation on Colab; colab/bundle.zip is gitignored (train data)
 results/results.jsonl                  experiment log, one JSON line per evaluation
 results/val_ids.json                   fixed validation split
