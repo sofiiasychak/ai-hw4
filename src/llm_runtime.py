@@ -7,6 +7,10 @@ Why these settings (found on Kaggle, vLLM 0.35):
     FlexAttention with 16x16 tiles needs ~48 KB.
   * With vLLM's defaults (256 sequences, 4096 tokens) warm-up buffers and CUDA graphs left 0.04 GiB for the KV
     cache, so ENGINE_ARGS caps the batch and the sequence length.
+  * vLLM's FlexAttention backend compiles its kernel per actual sequence length and sets torch's Dynamo
+    recompile_limit to 16 when imported; the long few-shot prompts exceeded it ("Dynamo recompile limit exceeded",
+    engine dead). load_llm imports that module and raises the limit before the engine starts; vLLM forks its
+    processes by default, so they inherit it.
 
 vllm is imported inside load_llm, so this module also imports locally (tests) without vllm installed.
 """
@@ -20,6 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+RECOMPILE_LIMIT = 1024
 FP32_ATTENTION = {"backend": "FLEX_ATTENTION", "flex_attn_block_m": 16, "flex_attn_block_n": 16}
 ENGINE_ARGS = {
     "max_model_len": 3072,            # prompt (<= ~2000 tokens) + 1024 generated tokens
@@ -68,6 +73,24 @@ def attention_for(dtype: str) -> str:
     return FP32_ATTENTION["backend"] if dtype == "float32" else "auto"
 
 
+def raise_flex_recompile_limit(limit: int = RECOMPILE_LIMIT) -> bool:
+    """Import vLLM's FlexAttention backend (it sets torch._dynamo recompile_limit = 16) and raise the limit.
+
+    Must run in the notebook process before the engine starts: vLLM forks its engine and worker processes, which
+    inherit the setting. Returns False if vLLM or the backend is not available (e.g. local tests).
+    """
+    try:
+        import torch._dynamo
+        import vllm.v1.attention.backends.flex_attention  # noqa: F401  (import sets the limit to 16)
+    except ImportError:
+        return False
+    torch._dynamo.config.recompile_limit = limit
+    torch._dynamo.config.accumulated_recompile_limit = max(limit, torch._dynamo.config.accumulated_recompile_limit)
+    if os.environ.get("VLLM_WORKER_MULTIPROC_METHOD", "fork") != "fork":
+        print("warning: vLLM does not fork its workers; they will not inherit the recompile limit")
+    return True
+
+
 def load_llm(model_id: str, dtype: str, n_gpus: int, seed: int, **overrides):
     """A vLLM engine with ENGINE_ARGS (overridable) and, in float32, FlexAttention."""
     from vllm import LLM
@@ -75,6 +98,8 @@ def load_llm(model_id: str, dtype: str, n_gpus: int, seed: int, **overrides):
     args = {**ENGINE_ARGS, **overrides}
     if dtype == "float32":
         args.setdefault("attention_config", FP32_ATTENTION)
+    if args.get("attention_config", {}).get("backend") == "FLEX_ATTENTION":
+        raise_flex_recompile_limit()
     return LLM(model=model_id, dtype=dtype, tensor_parallel_size=n_gpus, seed=seed, **args)
 
 

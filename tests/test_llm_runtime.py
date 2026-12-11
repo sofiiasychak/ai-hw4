@@ -107,3 +107,12 @@ def test_gpu_memory_without_nvidia_smi(monkeypatch):
     monkeypatch.setenv("PATH", "")
     assert llm_runtime.gpu_memory_used_mib() == []
     assert llm_runtime.wait_gpus_free(timeout_s=0) == []
+
+
+def test_raise_flex_recompile_limit_without_vllm():
+    import importlib.util
+
+    from llm_runtime import raise_flex_recompile_limit
+
+    if importlib.util.find_spec("vllm") is None:
+        assert raise_flex_recompile_limit() is False
