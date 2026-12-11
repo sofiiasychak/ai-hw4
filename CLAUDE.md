@@ -55,6 +55,16 @@ Only `report.md`, `images/` and new folders may change (plus the root files `CLA
   `hw4-02-prompting-gemma`, the same prompt (`cot_uk_v1`) and greedy decoding as 01, with max_num_seqs 32 (no
   64-vs-32 check, since there is no Gemma 01 reference).
 
+## Scope decisions (user, 2026-12-11)
+
+- The synthetic-problem step (old Step 4: new problems generated from train seeds) is dropped for time. The bonus
+  part of the homework is the distillation from Qwen3-4B: teacher solutions (Colab, Step 3) -> SFT of MamayLM (04).
+- SFT data (`teacher.select_sft`): verified teacher solutions; problems with none get up to 2 solutions that fail only
+  the `steps` check (`*_nosteps`): the train `steps` of column-arithmetic skills are digits a program never prints.
+  Every kept program computes its answer from the statement's numbers (`from_statement` check).
+- The safety submission is `05_final_inference` (MamayLM, cot, SC n=8 on all test rows). Ask the user before
+  submitting any file.
+
 ## Compute
 
 - All GPU work runs on Kaggle. Never run models or anything heavy locally. Exception (user decision, 2026-12-10):
@@ -74,15 +84,18 @@ src/answer_format.py                   answer-form normalization rules fitted on
 src/hw4_data.py                        data loading, the fixed val split, submission files
 src/llm_runtime.py                     vLLM setup for Gemma 3 on T4 x2 (float32 + FlexAttention, memory limits)
 src/prompting.py                       prompts of every strategy, few-shot examples rendered from train `steps`
-src/predict.py                         outputs -> answers (text or executed code with fallback), SC votes
+src/predict.py                         outputs -> answers (text or executed code with fallback), SC votes over
+                                       statement-form-normalized answers (sc_answers)
 src/tool_exec.py                       sandboxed execution of model-written Python
 src/error_analysis.py                  metrics, error categories, misconceptions, McNemar
-src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, dataset, data)
+src/kaggle_utils.py                    local Kaggle CLI helpers (push, status, wait, collect, ingest, dataset, data)
 src/teacher.py                         teacher prompts (= student tool_cot prompt), verification, SFT selection, stats
 src/sft.py                             SFT examples from verified teacher solutions, hold-out split, coverage, model card
 src/evaluate.py                        greedy val/test evaluation script (own process, e.g. after training)
+src/hw4_data.py check_submission        rows, unique ids, sample order, canonical answers (before any submission file)
 tests/                                 pytest for src/
 notebooks/NN_name.ipynb                one Kaggle notebook per step
+notebooks/05_final_inference.ipynb     final test run: SC on all test rows, checkpoints, MODEL/ADAPTER/PROMPT/N params
 kaggle/<kernel>/kernel-metadata.json   one folder per Kaggle kernel; code_file = ../../notebooks/NN_name.ipynb
 kaggle/<kernel>/params.json            values injected after the notebook's "parameters" cell (e.g. MODEL_ID)
 kaggle/hw4-src/dataset-metadata.json   the private dataset <kaggle-username>/hw4-src
