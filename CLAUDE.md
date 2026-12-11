@@ -128,6 +128,7 @@ python src/kaggle_utils.py dataset-version -m "..."   # only after src/, val_ids
 python src/kaggle_utils.py push hw4-01-baseline-mamay      # render + push + run on GPU T4 x2
 python src/kaggle_utils.py wait hw4-01-baseline-mamay
 python src/kaggle_utils.py collect hw4-01-baseline-mamay   # outputs/<kernel>/ -> results/raw, submissions, log
+python src/kaggle_utils.py ingest results-run/             # outputs downloaded by hand: same filing, folder deleted
 ```
 
 ## Logging
