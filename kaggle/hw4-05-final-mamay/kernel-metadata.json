@@ -1,0 +1,20 @@
+{
+  "id": "sofiiasychak/hw4-05-final-mamay",
+  "title": "hw4-05-final-mamay",
+  "code_file": "../../notebooks/05_final_inference.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "sofiiasychak/hw4-src"
+  ],
+  "competition_sources": [
+    "ukrainian-school-math-slm-hw4-ucu-ai-2026"
+  ],
+  "kernel_sources": [],
+  "model_sources": []
+}
