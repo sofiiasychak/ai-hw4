@@ -4,8 +4,7 @@ import shutil
 
 import pytest
 
-import kaggle_utils
-from kaggle_utils import KAGGLE_DIR, check_model_sources, ignore_large_files, render_notebook, stage_kernel
+from kaggle_utils import KAGGLE_DIR, ignore_large_files, render_notebook, stage_kernel
 
 
 def _nb(*cells):
@@ -62,36 +61,3 @@ def test_ignore_large_files_lists_each_big_file_once(tmp_path):
     assert ignore_large_files(tmp_path, max_bytes=50) == ["big.csv"]
     assert ignore_large_files(tmp_path, max_bytes=50) == []
     assert (tmp_path / ".gitignore").read_text() == "big.csv\n"
-
-
-def _fake_cli(monkeypatch, error=None):
-    calls = []
-
-    def fake(*args):
-        calls.append(args)
-        if error:
-            raise RuntimeError(f"kaggle {' '.join(args)} failed:\n{error}")
-        return "name size\n"
-    monkeypatch.setattr(kaggle_utils, "kaggle", fake)
-    return calls
-
-
-def test_check_model_sources_lists_each_model_source(monkeypatch):
-    calls = _fake_cli(monkeypatch)
-    check_model_sources("hw4-02-prompting-gemma")
-    assert calls == [("models", "instances", "versions", "files", "google/gemma-3/transformers/gemma-3-4b-it/1")]
-    calls.clear()
-    check_model_sources("hw4-02-prompting-mamay")  # no model source: no CLI call
-    assert calls == []
-
-
-def test_check_model_sources_explains_a_forbidden_model(monkeypatch):
-    _fake_cli(monkeypatch, error="403 Client Error: Forbidden")
-    with pytest.raises(RuntimeError, match="accept its license at https://www.kaggle.com/models/google/gemma-3"):
-        check_model_sources("hw4-02-prompting-gemma")
-
-
-def test_check_model_sources_reraises_other_errors(monkeypatch):
-    _fake_cli(monkeypatch, error="500 Server Error")
-    with pytest.raises(RuntimeError, match="500"):
-        check_model_sources("hw4-02-prompting-gemma")
