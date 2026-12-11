@@ -3,7 +3,8 @@
     python scripts/prompting_report.py [--results-dir results] [--images-dir images]
 
 Reads the 02_prompting lines of results/results.jsonl and the per-row tables results/raw/val_<model>_<strategy>.csv.
-Writes results/prompting_table.md, results/error_examples.md and images/per_skill.png.
+Writes results/prompting_table.md (with a paired Gemma vs MamayLM comparison on the shared strategies),
+results/error_examples.md and images/per_skill.png.
 """
 import argparse
 import json
@@ -158,6 +159,24 @@ def per_skill_figure(cot: pd.DataFrame, best: pd.DataFrame, title: str, path: Pa
     plt.close(fig)
 
 
+def model_comparison(results_dir: Path, sel: pd.DataFrame, norm: str = SELECT) -> str:
+    """Paired comparison of two models on every greedy strategy both ran (same val rows): McNemar per strategy."""
+    models = sorted(sel["model"].unique(), key=model_name)
+    if len(models) != 2:
+        return ""
+    a, b = models
+    shared = [s for s in BASE_ORDER if all(raw_path(results_dir, m, s).exists() for m in models)
+              and set(models) <= set(sel.loc[sel["strategy"] == s, "model"])]
+    na, nb = model_name(a), model_name(b)
+    lines = [f"| strategy | {na} | {nb} | only {na} right | only {nb} right | McNemar p |", "|" + "---|" * 6]
+    for strategy in shared:
+        cmp = compare_runs(load_val_outputs(raw_path(results_dir, a, strategy), norm),
+                           load_val_outputs(raw_path(results_dir, b, strategy), norm))
+        lines.append(f"| {strategy} | {pct(cmp['acc_a'])} | {pct(cmp['acc_b'])} | {cmp['only_a']} | "
+                     f"{cmp['only_b']} | {cmp['mcnemar_p']} |")
+    return "\n".join(lines)
+
+
 def error_examples(res: pd.DataFrame, label: str, k: int = 5) -> str:
     """Up to k wrong rows, one per kind: typical error, arithmetic 'other', word-problem 'other', format, no answer."""
     wrong = add_categories(res)
@@ -194,6 +213,12 @@ def main() -> None:
           "baseline): it changed no answer, so it is not used.", "",
           accuracy_table(df), "", "## Answers, fallbacks and time (normalization off)", "", rates_table(df), "",
           "Batch size (vLLM `max_num_seqs`):", "", *seqs_notes(load_lines(args.results_dir, trials=True)), ""]
+
+    comparison = model_comparison(args.results_dir, sel)
+    if comparison:
+        md += ["## Gemma vs MamayLM, same strategy (paired, statement normalization)", "",
+               "Both models on the same 400 val rows with the same prompts and greedy decoding (max_num_seqs 32). "
+               "McNemar test on the rows where exactly one model is right.", "", comparison, ""]
 
     overall = sel.loc[sel["val_acc"].idxmax()]
     md += [f"**Best configuration:** {overall['name']} · `{overall['strategy']}` + statement normalization · "
