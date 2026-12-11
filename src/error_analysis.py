@@ -151,6 +151,7 @@ TOOL_ERROR_CATEGORIES = ("program error/timeout", "answer form", "rounding", "nu
                          "reasoning/setup")
 _COMMA_DECIMAL_RE = re.compile(r"(\d+),(\d+)")
 _ROUNDING_WORDS = ("округл", "заокругл")
+_ROUNDING_CODE_RE = re.compile(r"\.quantize\(|(?<![\w.])round\s*\(")  # calls, not the ROUND_HALF_UP import
 
 
 def _code(raw) -> str:
@@ -188,9 +189,10 @@ def tool_error_category(row) -> str:
     """Why a tool-strategy answer is wrong (TOOL_ERROR_CATEGORIES), checked in that order; 'correct' if right.
 
     program error/timeout: the program gave no answer (crash, timeout, unsafe code, no block) and the fallback
-    answer is wrong; answer form: right value, other written form; rounding: a rounding problem; number
-    construction: see number_construction_issue; reasoning/setup: the program ran and built its numbers
-    plausibly, but computed the wrong thing.
+    answer is wrong; answer form: right value, other written form; rounding: a rounding problem, or rounding code
+    (a quantize or round() call) in a problem that asks for none; number construction: see
+    number_construction_issue; reasoning/setup: the program ran and built its numbers plausibly, but computed the
+    wrong thing.
     """
     if row["correct"]:
         return "correct"
@@ -198,8 +200,9 @@ def tool_error_category(row) -> str:
         return "program error/timeout"
     if _value(row["pred"]) is not None and _value(row["pred"]) == _value(row["answer"]):
         return "answer form"
-    if any(w in str(row["statement"]).lower() for w in _ROUNDING_WORDS):
+    code = _code(row.get("raw"))
+    if any(w in str(row["statement"]).lower() for w in _ROUNDING_WORDS) or _ROUNDING_CODE_RE.search(code):
         return "rounding"
-    if number_construction_issue(_code(row.get("raw")), str(row["statement"])):
+    if number_construction_issue(code, str(row["statement"])):
         return "number construction"
     return "reasoning/setup"

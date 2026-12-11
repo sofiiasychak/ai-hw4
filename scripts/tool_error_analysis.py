@@ -47,7 +47,7 @@ def exec_error_kind(error) -> str:
 def baseline_worst(results_dir: Path, model: str, k: int = 5) -> list[str]:
     lines = [json.loads(x) for x in (results_dir / "results.jsonl").read_text().splitlines() if x.strip()]
     base = [r for r in lines if r.get("notebook") == "01_baseline" and r["model"].endswith(model)]
-    return list(pd.Series(base[-1]["per_skill"]).nsmallest(k).index)
+    return list(pd.Series(base[-1]["per_skill"]).nsmallest(k, keep="all").index)
 
 
 def example(res_cot: pd.DataFrame, res_tool: pd.DataFrame, strategy: str, category: str) -> list[str] | None:
@@ -91,12 +91,25 @@ def main() -> None:
         list(TOOL_ERROR_CATEGORIES)).fillna(0).astype(int)
     md += ["", "## Wrong answers by cause", "",
            "Checked in this order: program error/timeout (no answer from the program, fallback line wrong) → answer "
-           "form (right value, other form) → rounding (a rounding problem) → number construction (Decimal from a "
+           "form (right value, other form) → rounding (a rounding problem, or rounding code in a problem that "
+           "asks for none) → number construction (Decimal from a "
            "float, `17,7` read as two numbers, float arithmetic for decimals) → reasoning/setup (the rest: the "
            "program ran and computed the wrong thing). Heuristic, for error analysis.", "",
            md_table(cats.add_prefix("wrong: ").join(lost.add_prefix("lost vs cot: ")).rename_axis("cause")), ""]
+    split = []
+    for s in TOOLS:
+        r = runs[s]
+        asks = r["statement"].str.lower().str.contains("округл")
+        calls = r["code"].str.contains(r"\.quantize\(|(?<![\w.])round\s*\(", regex=True)
+        wrong_round = r["category"] == "rounding"
+        split.append({"strategy": s, "rounding errors in rounding problems": int((wrong_round & asks).sum()),
+                      "rounding code where none is asked (wrong)": int((wrong_round & ~asks).sum()),
+                      "programs with rounding code, no rounding asked": f"{int((calls & ~asks).sum())} of "
+                                                                         f"{int((~asks).sum())}",
+                      "of those right": int((calls & ~asks & r["correct"]).sum())})
+    md += ["Rounding errors split:", "", md_table(pd.DataFrame(split), index=False), ""]
 
-    errs = pd.DataFrame({s: runs[s].loc[runs[s]["category"] == "program error/timeout", "exec_error"]
+    errs =pd.DataFrame({s: runs[s].loc[runs[s]["category"] == "program error/timeout", "exec_error"]
                         .map(exec_error_kind).value_counts() for s in TOOLS}).fillna(0).astype(int)
     if len(errs):
         md += ["Program errors by kind:", "", md_table(errs.rename_axis("error")), ""]

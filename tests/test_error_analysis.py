@@ -118,3 +118,22 @@ def test_tool_error_category():
                                 "pred": "4500"}) == "rounding"
     ok_code = "```python\nfrom decimal import Decimal\nanswer = Decimal('17.7') + Decimal('2.35')\n```"
     assert tool_error_category({**base, "raw": ok_code, "pred": "20.05"}) == "reasoning/setup"
+
+
+def test_needless_rounding_counts_as_rounding():
+    from error_analysis import tool_error_category
+
+    raw = ("```python\nfrom decimal import Decimal, ROUND_HALF_UP\n"
+           "answer = (Decimal(8010) / 2).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * 100\n```")
+    row = {"statement": "Обчисли: 8010 : 2", "answer": "4005", "pred": "400500", "correct": False, "source": "code",
+           "raw": raw}
+    assert tool_error_category(row) == "rounding"
+
+
+def test_importing_round_half_up_is_not_rounding():
+    from error_analysis import tool_error_category
+
+    raw = "```python\nfrom decimal import Decimal, ROUND_HALF_UP\nanswer = Decimal(8010) / 3\n```"
+    row = {"statement": "Обчисли: 8010 : 2", "answer": "4005", "pred": "2670", "correct": False, "source": "code",
+           "raw": raw}
+    assert tool_error_category(row) == "reasoning/setup"
