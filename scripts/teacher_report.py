@@ -17,7 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "src"))
 from hw4_data import split_val  # noqa: E402
-from teacher import read_jsonl, select_sft, stats_markdown, verify_many  # noqa: E402
+from teacher import SFT_FALLBACK, read_jsonl, select_sft, stats_markdown, verify_many  # noqa: E402
 
 
 def reverify(raw: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
@@ -46,7 +46,7 @@ def check_only(raw: pd.DataFrame, rows: pd.DataFrame, val: pd.DataFrame) -> None
     rejected = checked[~checked["ok"]]
     print("rejected, first failed check:", rejected["reasons"].map(lambda r: r[0]).value_counts().to_dict())
     print("rejected, any failed check:  ", pd.Series([c for r in rejected["reasons"] for c in r]).value_counts().to_dict())
-    print("SFT examples if the run stopped here:", len(select_sft(checked, rows)))
+    print("SFT examples if the run stopped here:", len(select_sft(checked, rows, fallback=SFT_FALLBACK)))
 
 
 def main() -> None:
@@ -71,10 +71,11 @@ def main() -> None:
 
     checked = reverify(raw, rows)
     mismatch = checked[checked["ok"] != checked["colab_ok"].astype(bool)]
-    sft = select_sft(checked, rows)
+    sft = select_sft(checked, rows, fallback=SFT_FALLBACK)
     key = ["id", "solution"]
-    same_sft = (len(sft) == len(colab_sft)
-                and sft[key].sort_values(key).reset_index(drop=True).equals(
+    strict = sft[~sft["source"].str.endswith("_nosteps")]  # Colab selected verified samples only
+    same_sft = (len(strict) == len(colab_sft)
+                and strict[key].sort_values(key).reset_index(drop=True).equals(
                     colab_sft[key].sort_values(key).reset_index(drop=True)))
     log_path = args.data_dir / "teacher_log.json"
     timings = json.loads(log_path.read_text()).get("timings") if log_path.exists() else None
@@ -84,8 +85,9 @@ def main() -> None:
                      f"{len(mismatch)} of {len(checked)} flags differ from Colab's (first failed local check: "
                      f"{mismatch['reasons'].map(lambda r: r[0] if r else 'passed').value_counts().to_dict()}; "
                      "`no_needless_rounding` is applied locally only)",
-                     f"- re-derived teacher_sft.jsonl {'equals' if same_sft else 'DIFFERS from'} Colab's "
-                     f"({len(sft)} vs {len(colab_sft)} examples)",
+                     f"- re-derived verified examples {'equal' if same_sft else 'DIFFER from'} Colab's teacher_sft.jsonl "
+                     f"({len(strict)} vs {len(colab_sft)}: the local `no_needless_rounding` check); plus "
+                     f"{len(sft) - len(strict)} `*_nosteps` fallback examples",
                      f"- train-part problems attempted: {raw['id'].nunique()} of {len(rows)}",
                      "- validation rows in the teacher files: 0 (asserted)", ""])
     args.results_dir.mkdir(parents=True, exist_ok=True)

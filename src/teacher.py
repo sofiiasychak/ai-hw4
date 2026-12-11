@@ -165,17 +165,33 @@ def read_jsonl(path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def select_sft(raw: pd.DataFrame, rows: pd.DataFrame, keep: int = 2) -> pd.DataFrame:
+SFT_FALLBACK = ("steps",)  # checks a fallback sample may fail (user decision 2026-12-11, see select_sft)
+
+
+def select_sft(raw: pd.DataFrame, rows: pd.DataFrame, keep: int = 2, fallback: tuple[str, ...] = ()) -> pd.DataFrame:
     """Up to `keep` distinct verified solutions per problem, in (pass, sample) order.
 
-    raw: teacher_raw records (id, pass, sample, text, ok); rows: the train part (id, skill, statement, answer).
+    raw: teacher_raw records (id, pass, sample, text, ok, reasons); rows: the train part (id, skill, statement, answer).
+    fallback: for problems with no verified sample, also take samples whose only failed checks are in `fallback`
+    (source suffix "_nosteps" for ("steps",)). The `steps` of arithmetic skills are column-arithmetic digits that a
+    correct program never prints, so without it those skills get almost no examples.
     """
     cols = ["id", "skill", "statement", "solution", "answer", "source"]
-    if raw.empty:
-        return pd.DataFrame(columns=cols)
+    strict = _pick(raw[raw["ok"].astype(bool)], rows, keep, "")
+    if not fallback or raw.empty:
+        return strict if len(strict) else pd.DataFrame(columns=cols)
+    near = raw["reasons"].map(lambda r: bool(r) and set(r) <= set(fallback))
+    extra = _pick(raw[near & ~raw["id"].isin(strict["id"])], rows, keep, "_no" + "_".join(fallback))
+    out = pd.concat([strict, extra], ignore_index=True)
+    return out if len(out) else pd.DataFrame(columns=cols)
+
+
+def _pick(raw: pd.DataFrame, rows: pd.DataFrame, keep: int, suffix: str) -> pd.DataFrame:
+    """Up to `keep` distinct texts per problem of `raw`, in (pass, sample) order."""
+    cols = ["id", "skill", "statement", "solution", "answer", "source"]
     info = rows.set_index("id")
     out = []
-    for problem_id, group in raw[raw["ok"].astype(bool)].sort_values(["pass", "sample"]).groupby("id", sort=False):
+    for problem_id, group in raw.sort_values(["pass", "sample"]).groupby("id", sort=False):
         seen = set()
         for r in group.to_dict("records"):
             solution = clean_output(r["text"])
@@ -184,8 +200,9 @@ def select_sft(raw: pd.DataFrame, rows: pd.DataFrame, keep: int = 2) -> pd.DataF
                 continue
             seen.add(key)
             row = info.loc[problem_id]
+            source = ("teacher" if r["pass"] == 1 else "teacher+hint") + suffix
             out.append({"id": problem_id, "skill": row["skill"], "statement": row["statement"], "solution": solution,
-                        "answer": row["answer"], "source": "teacher" if r["pass"] == 1 else "teacher+hint"})
+                        "answer": row["answer"], "source": source})
             if len(seen) == keep:
                 break
     return pd.DataFrame(out, columns=cols)
@@ -208,7 +225,9 @@ def stats_markdown(raw: pd.DataFrame, sft: pd.DataFrame, rows: pd.DataFrame, tim
     by_source = sft.groupby("source").agg(examples=("id", "size"), problems=("id", "nunique"))
     lines += ["## Kept (teacher_sft.jsonl)", "",
               f"{len(sft)} examples for {sft['id'].nunique()} of {n_problems} problems "
-              f"({100 * sft['id'].nunique() / n_problems:.1f}%), up to 2 distinct verified solutions per problem.", "",
+              f"({100 * sft['id'].nunique() / n_problems:.1f}%), up to 2 distinct verified solutions per problem. "
+              "Problems with no verified sample get up to 2 samples that fail only the `steps` check (source "
+              "`*_nosteps`: executed answer and answer line = gold, every other check passed).", "",
               _md(by_source.reset_index()), ""]
     rejected = raw[~raw["ok"].astype(bool)]
     main = rejected["reasons"].map(lambda r: r[0]).value_counts()

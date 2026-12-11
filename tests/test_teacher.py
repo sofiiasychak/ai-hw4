@@ -68,7 +68,7 @@ def test_select_sft_keeps_two_distinct_verified_solutions():
         {"id": "b", "pass": 1, "sample": 0, "text": "bad", "ok": False},
         {"id": "b", "pass": 2, "sample": 1, "text": "hinted", "ok": True},
     ])
-    sft = select_sft(raw, rows)
+    sft = select_sft(raw.assign(reasons=[[]] * 4 + [["answer"], []]), rows)
     assert sft["solution"].tolist() == ["x  y", "z", "hinted"]
     assert sft["source"].tolist() == ["teacher", "teacher", "teacher+hint"]
     assert set(sft.columns) == {"id", "skill", "statement", "solution", "answer", "source"}
@@ -97,3 +97,20 @@ def test_quantize_only_when_the_problem_asks_to_round():
     assert verify(code, "4005", "[]", 100, statement="Обчисли: 8010 : 2")["reasons"] == ["no_needless_rounding"]
     assert verify(code, "4005", "[]", 100, statement="Округли 4005,2 до одиниць.")["ok"]
     assert verify(code, "4005", "[]", 100)["ok"]  # without the statement the check is skipped
+
+
+def test_select_sft_fallback_only_for_problems_without_a_verified_sample():
+    rows = pd.DataFrame({"id": ["a", "b", "c"], "skill": ["D-ADD"] * 3, "statement": ["s1", "s2", "s3"],
+                         "answer": ["1", "2", "3"]})
+    raw = pd.DataFrame([
+        {"id": "a", "pass": 1, "sample": 0, "text": "ok", "ok": True, "reasons": []},
+        {"id": "a", "pass": 1, "sample": 1, "text": "steps only", "ok": False, "reasons": ["steps"]},  # a is covered
+        {"id": "b", "pass": 1, "sample": 0, "text": "b1", "ok": False, "reasons": ["steps"]},
+        {"id": "b", "pass": 2, "sample": 0, "text": "b2", "ok": False, "reasons": ["steps"]},
+        {"id": "b", "pass": 2, "sample": 1, "text": "b3", "ok": False, "reasons": ["steps"]},           # keep = 2
+        {"id": "c", "pass": 1, "sample": 0, "text": "c1", "ok": False, "reasons": ["answer", "steps"]},  # wrong
+    ])
+    assert select_sft(raw, rows)["id"].tolist() == ["a"]
+    sft = select_sft(raw, rows, fallback=("steps",))
+    assert sft["solution"].tolist() == ["ok", "b1", "b2"]
+    assert sft["source"].tolist() == ["teacher", "teacher_nosteps", "teacher+hint_nosteps"]

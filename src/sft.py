@@ -71,7 +71,10 @@ def model_card(base_model: str, run: str, config: dict, data: dict, results: dic
              "train split (the 400 validation rows excluded); up to 2 solutions per problem.",
              "- Solutions were written by Qwen/Qwen3-4B as a teacher (thinking off) and kept only if verified: the "
              "program runs and returns the gold answer, the answer line matches, all intermediate values of the "
-             "dataset are present, Ukrainian text, < 700 tokens. Problems without a verified solution are left out.",
+             "dataset are present, Ukrainian text, < 700 tokens, no rounding unless the problem asks for it. For "
+             "problems with no such solution, solutions that pass every check except the intermediate values are "
+             "used (the dataset's values for column arithmetic are digits a program never prints). Problems without "
+             "either are left out.",
              f"- {data.get('holdout_examples')} examples held out for the loss curve only.", "",
              "## Training", "", *[f"- {k}: {v}" for k, v in config.items()], ""]
     if results:
