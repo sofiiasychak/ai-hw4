@@ -218,7 +218,7 @@ def main() -> None:
                    md_table(top.assign(explanation=top["explanation"].str[:110])), ""]
         if model in base_skills:
             label, base = base_skills[model]
-            worst = base.nsmallest(5).index
+            worst = base.nsmallest(5, keep="all").index
             table = pd.DataFrame({label: base[worst]})
             for strategy in strategy_order(runs["strategy"]):
                 r = load_val_outputs(raw_path(args.results_dir, model, strategy), SELECT)
