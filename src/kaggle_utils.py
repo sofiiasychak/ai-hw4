@@ -143,9 +143,27 @@ def stage_kernel(name: str) -> Path:
     return stage
 
 
+def check_model_sources(name: str) -> None:
+    """Fail before a push if this account cannot read a model source of kernel `name`.
+
+    Kaggle does not mount a gated model (e.g. Gemma) whose license the account has not accepted, and the run then
+    fails minutes later in the queue. Listing the version's files returns 403 in that case.
+    """
+    for source in kernel_metadata(name).get("model_sources", []):
+        try:
+            kaggle("models", "instances", "versions", "files", source)
+        except RuntimeError as err:
+            if "403" not in str(err):
+                raise
+            model_page = "https://www.kaggle.com/models/" + "/".join(source.split("/")[:2])
+            raise RuntimeError(f"no access to model source {source}: accept its license at {model_page} "
+                               "with the account that pushes the kernel") from err
+
+
 def push_notebook(name: str, accelerator: str = ACCELERATOR, timeout_s: int | None = None,
                   no_run: bool = False) -> str:
     """Push kernel `name` (its notebook rendered with params.json) as a new version and run it on `accelerator`."""
+    check_model_sources(name)
     args = ["kernels", "push", "--accelerator", accelerator]
     if timeout_s:
         args += ["--timeout", str(timeout_s)]
