@@ -84,9 +84,9 @@ def main() -> None:
                      f"- every sample re-checked locally with `teacher.verify` (gold and steps from data/train.csv): "
                      f"{len(mismatch)} of {len(checked)} flags differ from Colab's (first failed local check: "
                      f"{mismatch['reasons'].map(lambda r: r[0] if r else 'passed').value_counts().to_dict()}; "
-                     "`no_needless_rounding` is applied locally only)",
+                     "`no_needless_rounding` and `from_statement` are applied locally only)",
                      f"- re-derived verified examples {'equal' if same_sft else 'DIFFER from'} Colab's teacher_sft.jsonl "
-                     f"({len(strict)} vs {len(colab_sft)}: the local `no_needless_rounding` check); plus "
+                     f"({len(strict)} vs {len(colab_sft)}: the local `no_needless_rounding` and `from_statement` checks); plus "
                      f"{len(sft) - len(strict)} `*_nosteps` fallback examples",
                      f"- train-part problems attempted: {raw['id'].nunique()} of {len(rows)}",
                      "- validation rows in the teacher files: 0 (asserted)", ""])

@@ -9,6 +9,7 @@ row's hints to the teacher's copy of the prompt only; the SFT example keeps the 
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +27,7 @@ MAX_SOLUTION_TOKENS = 700
 HINTS_HEADER = "Підказки (лише для тебе, не згадуй їх у розв'язанні):"
 # every check a kept solution must pass, in the order rejections are attributed (first failure = main reason)
 CHECKS = ("format", "reasoning", "exec", "answer", "answer_line", "steps", "language", "length", "no_round",
-          "no_needless_rounding", "no_hint_mention")
+          "no_needless_rounding", "from_statement", "no_hint_mention")
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 TEXT_NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?")
@@ -35,6 +36,8 @@ CJK_RE = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
 ROUND_CALL_RE = re.compile(r"(?<![\w.])round\s*\(")
 QUANTIZE_RE = re.compile(r"\.quantize\s*\(")
 ROUNDING_WORDS = ("округл", "заокругл")
+STATEMENT_NUM_RE = re.compile(r"\d+(?:[ \u00a0]\d{3})*(?:,\d+)?")  # 17,7 · 12 500
+CODE_NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
 BOLD_ANSWER_RE = re.compile(r"^[ \t]*\**[ \t]*Відповідь[ \t]*:[ \t]*\**[ \t]*(.*?)[ \t]*\**[ \t]*$", re.MULTILINE)
 
 
@@ -100,6 +103,81 @@ def steps_present(steps, text: str, values=()) -> bool:
     return all(v in seen for v in wanted)
 
 
+def statement_numbers(statement: str) -> set[str]:
+    """Canonical values of the numbers written in a statement (comma decimals, space-grouped thousands)."""
+    out = set()
+    for match in STATEMENT_NUM_RE.findall(statement):
+        for text in {match, re.sub(r"[ \u00a0]", "", match)}:
+            value = normalize(text.replace(",", "."))
+            if value is not None:
+                out.add(value)
+    return out
+
+
+def _literals(node: ast.AST) -> set[str]:
+    """Canonical values of a numeric literal: 17.7, Decimal("17.7"), Fraction("18/27") -> {18, 27, 2/3}."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return {normalize(str(node.value))} - {None}
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) and \
+            re.fullmatch(r"\s*-?\d+(?:\.\d+)?(?:\s*/\s*\d+)?\s*", node.value):
+        return {normalize(node.value.strip())} | {normalize(x) for x in CODE_NUM_RE.findall(node.value)} - {None}
+    return set()
+
+
+def answer_from_statement(code: str, statement: str) -> bool | None:
+    """Does the program's answer depend on a number of the statement? None if the code does not parse.
+
+    Dataflow over the program in source order: a name depends on the statement if its value uses a statement number
+    or a dependent name, or if it is assigned inside a loop or condition that does (loop targets included). The
+    answer is the last value assigned to `answer`, else the last print(). False means the result is a hand-written
+    literal, e.g. `answer = Decimal("107")` after the arithmetic was done in comments.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return None
+    numbers, dep, state = statement_numbers(statement), set(), {"answer": None, "printed": None}
+
+    def depends(expr) -> bool:
+        return any(_literals(n) & numbers or (isinstance(n, ast.Name) and n.id in dep) for n in ast.walk(expr))
+
+    def assign(targets, d: bool) -> None:
+        for name in (n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)):
+            (dep.add if d else dep.discard)(name)
+            if name == "answer":
+                state["answer"] = d
+
+    def flow(stmts, ctx: bool) -> None:
+        for s in stmts:
+            if isinstance(s, ast.Assign):
+                assign(s.targets, ctx or depends(s.value))
+            elif isinstance(s, ast.AnnAssign) and s.value is not None:
+                assign([s.target], ctx or depends(s.value))
+            elif isinstance(s, ast.AugAssign):
+                assign([s.target], ctx or depends(s.value) or depends(s.target))
+            elif isinstance(s, ast.For):
+                d = ctx or depends(s.iter)
+                for _ in range(2):  # loop-carried values
+                    assign([s.target], d)
+                    flow(s.body, d)
+                flow(s.orelse, ctx)
+            elif isinstance(s, (ast.While, ast.If)):
+                d = ctx or depends(s.test)
+                for _ in range(2 if isinstance(s, ast.While) else 1):
+                    flow(s.body, d)
+                flow(s.orelse, d)
+            elif isinstance(s, (ast.With, ast.Try)):
+                flow(s.body, ctx)
+                for handler in getattr(s, "handlers", []):
+                    flow(handler.body, ctx)
+            elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and \
+                    getattr(s.value.func, "id", "") == "print":
+                state["printed"] = ctx or any(depends(a) for a in s.value.args)
+
+    flow(tree.body, False)
+    return bool(state["answer"] if state["answer"] is not None else state["printed"])
+
+
 def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOLUTION_TOKENS,
            statement: str | None = None) -> dict:
     """Run every check on one teacher solution: {"ok", "reasons" (failed checks, CHECKS order), answers, error}."""
@@ -134,6 +212,9 @@ def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOL
     if statement is not None and not any(w in statement.lower() for w in ROUNDING_WORDS) \
             and any(QUANTIZE_RE.search(b) for b in blocks):
         failed.add("no_needless_rounding")
+    # the answer must be computed from the statement's numbers, not typed in (applied in the local re-check)
+    if statement is not None and len(blocks) == 1 and answer_from_statement(blocks[0], statement) is False:
+        failed.add("from_statement")
     if "підказ" in text.lower():
         failed.add("no_hint_mention")
     reasons = [c for c in CHECKS if c in failed]
@@ -254,7 +335,9 @@ _CHECK_HELP = ("format: exactly one ```python block and a last line `Відпо�
                "appears in the text or among the program's values; language: Ukrainian prose (no Russian-only "
                "letters, no CJK); length: < 700 tokens; no_round: no round() (banker's rounding); "
                "no_needless_rounding: no quantize() unless the problem asks to round (added after the 02 tool "
-               "error analysis, so applied in the local re-check); no_hint_mention: does not mention the hints.")
+               "error analysis, so applied in the local re-check); from_statement: the program's answer is computed "
+               "from the statement's numbers, not typed in as a literal (applied in the local re-check); "
+               "no_hint_mention: does not mention the hints.")
 
 
 def _md(df: pd.DataFrame) -> str:
