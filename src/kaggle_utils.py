@@ -188,10 +188,25 @@ def download_output(name: str, dest: Path | None = None, pattern: str | None = N
     return dest
 
 
+LOG_KEY = ("kernel", "run", "strategy", "normalization", "time")  # one evaluation line of results.jsonl
+
+
+def log_key(line: str) -> tuple:
+    """Identity of a results.jsonl line: kernel, run, strategy (or prompt), normalization and time."""
+    record = json.loads(line)
+    record.setdefault("strategy", record.get("prompt"))
+    return tuple(record.get(k) for k in LOG_KEY)
+
+
 def append_new_lines(src: Path, dst: Path) -> int:
-    """Append the lines of `src` that `dst` does not have yet (so collecting a run twice is harmless)."""
-    existing = set(dst.read_text(encoding="utf-8").splitlines()) if dst.exists() else set()
-    new = [line for line in src.read_text(encoding="utf-8").splitlines() if line.strip() and line not in existing]
+    """Append the lines of `src` whose evaluation `dst` does not have yet (so filing a run twice is harmless)."""
+    existing = {log_key(line) for line in dst.read_text(encoding="utf-8").splitlines() if line.strip()} \
+        if dst.exists() else set()
+    new = []
+    for line in src.read_text(encoding="utf-8").splitlines():
+        if line.strip() and log_key(line) not in existing:
+            existing.add(log_key(line))
+            new.append(line)
     with dst.open("a", encoding="utf-8") as f:
         f.writelines(line + "\n" for line in new)
     return len(new)
@@ -209,25 +224,36 @@ def ignore_large_files(folder: Path, max_bytes: int = MAX_COMMITTED_BYTES) -> li
     return new
 
 
-def collect_run(name: str) -> dict[str, int]:
-    """Download a finished run and file it: raw val/test CSVs -> results/raw/ (> 5 MB gitignored), submissions,
-    results.jsonl lines."""
-    out = download_output(name)
-    raw_dir, sub_dir = RESULTS_DIR / "raw", RESULTS_DIR / "submissions"
-    raw_dir.mkdir(exist_ok=True)
-    sub_dir.mkdir(exist_ok=True)
+def file_outputs(out: Path, results_dir: Path = RESULTS_DIR, outputs_dir: Path = OUTPUTS_DIR) -> dict[str, int]:
+    """File a run's output folder: raw val/test CSVs -> results/raw/ (> 5 MB gitignored), submissions,
+    results.jsonl lines (new evaluations only), the executed notebook -> outputs/. Other files are ignored."""
+    raw_dir, sub_dir = results_dir / "raw", results_dir / "submissions"
+    for folder in (raw_dir, sub_dir, outputs_dir):
+        folder.mkdir(parents=True, exist_ok=True)
     copied = {"raw": 0, "raw_gitignored": 0, "submissions": 0, "log_lines": 0}
     for f in [*out.glob("val_*.csv"), *out.glob("test_raw_*.csv")]:
         shutil.copy2(f, raw_dir / f.name)
         copied["raw"] += 1
     copied["raw_gitignored"] = len(ignore_large_files(raw_dir))
     for f in out.glob("executed_*.ipynb"):  # the run's notebook with outputs (see the notebooks' last cell)
-        shutil.copy2(f, OUTPUTS_DIR / f.name)
+        shutil.copy2(f, outputs_dir / f.name)
     for f in out.glob("submission_*.csv"):
         shutil.copy2(f, sub_dir / f.name)
         copied["submissions"] += 1
     if (out / "results.jsonl").exists():
-        copied["log_lines"] = append_new_lines(out / "results.jsonl", RESULTS_DIR / "results.jsonl")
+        copied["log_lines"] = append_new_lines(out / "results.jsonl", results_dir / "results.jsonl")
+    return copied
+
+
+def collect_run(name: str) -> dict[str, int]:
+    """Download a finished run into outputs/<name>/ and file it (file_outputs)."""
+    return file_outputs(download_output(name))
+
+
+def ingest_folder(folder: Path) -> dict[str, int]:
+    """File a run's outputs downloaded by hand (like collect), then delete the folder."""
+    copied = file_outputs(folder)
+    shutil.rmtree(folder)
     return copied
 
 
@@ -245,6 +271,8 @@ def main() -> None:
     push.add_argument("--no-run", action="store_true", help="save a version without running it")
     for cmd in ("status", "wait", "collect"):
         sub.add_parser(cmd).add_argument("name")
+    sub.add_parser("ingest", help="file a run's outputs downloaded by hand into a folder, then delete it"
+                   ).add_argument("folder", type=Path)
     args = parser.parse_args()
 
     if args.cmd == "download-data":
@@ -261,6 +289,8 @@ def main() -> None:
         print(wait_for_kernel(args.name))
     elif args.cmd == "collect":
         print(collect_run(args.name))
+    elif args.cmd == "ingest":
+        print(ingest_folder(args.folder))
 
 
 if __name__ == "__main__":

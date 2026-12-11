@@ -4,7 +4,8 @@ import shutil
 
 import pytest
 
-from kaggle_utils import KAGGLE_DIR, ignore_large_files, render_notebook, stage_kernel
+from kaggle_utils import (KAGGLE_DIR, append_new_lines, ignore_large_files, ingest_folder, render_notebook,
+                          stage_kernel)
 
 
 def _nb(*cells):
@@ -61,3 +62,40 @@ def test_ignore_large_files_lists_each_big_file_once(tmp_path):
     assert ignore_large_files(tmp_path, max_bytes=50) == ["big.csv"]
     assert ignore_large_files(tmp_path, max_bytes=50) == []
     assert (tmp_path / ".gitignore").read_text() == "big.csv\n"
+
+
+def _line(**fields):
+    base = {"kernel": "hw4-02-prompting-gemma", "strategy": "cot", "normalization": "off", "time": "2026-12-11 13:43"}
+    return json.dumps({**base, **fields})
+
+
+def test_append_new_lines_skips_evaluations_already_logged(tmp_path):
+    dst, src = tmp_path / "results.jsonl", tmp_path / "new.jsonl"
+    dst.write_text(_line(val_acc=0.84) + "\n")
+    src.write_text("\n".join([
+        _line(val_acc=0.84, notes="same evaluation, other fields"),  # duplicate: same kernel, strategy, norm, time
+        _line(normalization="statement"),                             # the same run, other normalization: new
+        _line(time="2026-12-11 14:00"),                               # a later run: new
+        _line(time="2026-12-11 14:00"),                               # repeated inside src: once
+    ]) + "\n")
+    assert append_new_lines(src, dst) == 2
+    assert append_new_lines(src, dst) == 0
+    assert len(dst.read_text().splitlines()) == 3
+
+
+def test_ingest_folder_files_outputs_and_removes_the_folder(tmp_path, monkeypatch):
+    import kaggle_utils
+    results, outputs, run = tmp_path / "results", tmp_path / "outputs", tmp_path / "results-run"
+    monkeypatch.setattr(kaggle_utils, "RESULTS_DIR", results)
+    monkeypatch.setattr(kaggle_utils, "OUTPUTS_DIR", outputs)
+    monkeypatch.setattr(kaggle_utils.file_outputs, "__defaults__", (results, outputs))
+    run.mkdir()
+    for name in ("val_m_cot.csv", "test_raw_m_cot.csv", "submission_m.csv", "executed_k.ipynb",
+                 "__huggingface_repos__.json"):
+        (run / name).write_text("x")
+    (run / "results.jsonl").write_text(_line() + "\n")
+    copied = ingest_folder(run)
+    assert copied == {"raw": 2, "raw_gitignored": 0, "submissions": 1, "log_lines": 1}
+    assert sorted(f.name for f in (results / "raw").iterdir()) == ["test_raw_m_cot.csv", "val_m_cot.csv"]
+    assert (results / "submissions" / "submission_m.csv").exists() and (outputs / "executed_k.ipynb").exists()
+    assert not run.exists()
