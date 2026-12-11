@@ -26,13 +26,15 @@ MAX_SOLUTION_TOKENS = 700
 HINTS_HEADER = "Підказки (лише для тебе, не згадуй їх у розв'язанні):"
 # every check a kept solution must pass, in the order rejections are attributed (first failure = main reason)
 CHECKS = ("format", "reasoning", "exec", "answer", "answer_line", "steps", "language", "length", "no_round",
-          "no_hint_mention")
+          "no_needless_rounding", "no_hint_mention")
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 TEXT_NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?")
 RUSSIAN_ONLY_RE = re.compile(r"[ыэъёЫЭЪЁ]")
 CJK_RE = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
 ROUND_CALL_RE = re.compile(r"(?<![\w.])round\s*\(")
+QUANTIZE_RE = re.compile(r"\.quantize\s*\(")
+ROUNDING_WORDS = ("округл", "заокругл")
 BOLD_ANSWER_RE = re.compile(r"^[ \t]*\**[ \t]*Відповідь[ \t]*:[ \t]*\**[ \t]*(.*?)[ \t]*\**[ \t]*$", re.MULTILINE)
 
 
@@ -98,7 +100,8 @@ def steps_present(steps, text: str, values=()) -> bool:
     return all(v in seen for v in wanted)
 
 
-def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOLUTION_TOKENS) -> dict:
+def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOLUTION_TOKENS,
+           statement: str | None = None) -> dict:
     """Run every check on one teacher solution: {"ok", "reasons" (failed checks, CHECKS order), answers, error}."""
     text = clean_output(text)
     blocks = extract_code_blocks(text)
@@ -126,6 +129,11 @@ def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOL
         failed.add("length")
     if any(ROUND_CALL_RE.search(b) for b in blocks):
         failed.add("no_round")
+    # the prompt's rounding example is copied into problems that ask for no rounding (02 error analysis: 220 of 384
+    # MamayLM tool programs); a right answer can still teach the habit, so such solutions are not kept
+    if statement is not None and not any(w in statement.lower() for w in ROUNDING_WORDS) \
+            and any(QUANTIZE_RE.search(b) for b in blocks):
+        failed.add("no_needless_rounding")
     if "підказ" in text.lower():
         failed.add("no_hint_mention")
     reasons = [c for c in CHECKS if c in failed]
@@ -137,7 +145,7 @@ def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOL
 def verify_many(items: list[dict], workers: int = 4) -> list[dict]:
     """verify() for dicts with text, gold, steps, n_tokens (programs run in parallel processes)."""
     def one(item):
-        return verify(item["text"], item["gold"], item["steps"], item["n_tokens"])
+        return verify(item["text"], item["gold"], item["steps"], item["n_tokens"], statement=item.get("statement"))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(one, items))
 
@@ -226,7 +234,8 @@ _CHECK_HELP = ("format: exactly one ```python block and a last line `Відпо�
                "executed answer = gold; answer_line: the `Відповідь:` line = gold; steps: every train `steps` value "
                "appears in the text or among the program's values; language: Ukrainian prose (no Russian-only "
                "letters, no CJK); length: < 700 tokens; no_round: no round() (banker's rounding); "
-               "no_hint_mention: does not mention the hints.")
+               "no_needless_rounding: no quantize() unless the problem asks to round (added after the 02 tool "
+               "error analysis, so applied in the local re-check); no_hint_mention: does not mention the hints.")
 
 
 def _md(df: pd.DataFrame) -> str:

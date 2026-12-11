@@ -88,3 +88,12 @@ def test_stats_markdown_has_every_section():
                   "## Coverage per skill", "## Timings"):
         assert title in md
     assert "| answer | 1 | 1 |" in md and "50.0%" in md
+
+
+def test_quantize_only_when_the_problem_asks_to_round():
+    code = ("Ділимо націло, результат ціле число без залишку.\n```python\nfrom decimal import Decimal, ROUND_HALF_UP\n"
+            "answer = (Decimal(8010) / 2).quantize(Decimal('1'), rounding=ROUND_HALF_UP)\nprint(answer)\n```\n"
+            "Відповідь: 4005")
+    assert verify(code, "4005", "[]", 100, statement="Обчисли: 8010 : 2")["reasons"] == ["no_needless_rounding"]
+    assert verify(code, "4005", "[]", 100, statement="Округли 4005,2 до одиниць.")["ok"]
+    assert verify(code, "4005", "[]", 100)["ok"]  # without the statement the check is skipped

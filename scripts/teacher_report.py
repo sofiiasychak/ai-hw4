@@ -24,7 +24,7 @@ def reverify(raw: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
     """raw with every check re-run locally; Colab's flags kept as colab_ok / colab_reasons."""
     info = rows.set_index("id")
     items = [{"text": r["text"], "gold": info.at[r["id"], "answer"], "steps": info.at[r["id"], "steps"],
-              "n_tokens": r["n_tokens"]} for r in raw.to_dict("records")]
+              "n_tokens": r["n_tokens"], "statement": info.at[r["id"], "statement"]} for r in raw.to_dict("records")]
     checks = pd.DataFrame(verify_many(items), index=raw.index)
     out = raw.rename(columns={"ok": "colab_ok", "reasons": "colab_reasons"}).drop(
         columns=[c for c in checks.columns if c in raw.columns and c not in ("ok", "reasons")])
@@ -81,7 +81,9 @@ def main() -> None:
     md = stats_markdown(checked, sft, rows, timings)
     md += "\n" + "\n".join(["## Local re-verification", "",
                      f"- every sample re-checked locally with `teacher.verify` (gold and steps from data/train.csv): "
-                     f"{len(mismatch)} of {len(checked)} flags differ from Colab's",
+                     f"{len(mismatch)} of {len(checked)} flags differ from Colab's (first failed local check: "
+                     f"{mismatch['reasons'].map(lambda r: r[0] if r else 'passed').value_counts().to_dict()}; "
+                     "`no_needless_rounding` is applied locally only)",
                      f"- re-derived teacher_sft.jsonl {'equals' if same_sft else 'DIFFERS from'} Colab's "
                      f"({len(sft)} vs {len(colab_sft)} examples)",
                      f"- train-part problems attempted: {raw['id'].nunique()} of {len(rows)}",
