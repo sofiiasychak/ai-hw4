@@ -53,7 +53,8 @@ def _prime_factors(n: int) -> set[int]:
     return out | ({n} if n > 1 else set())
 
 
-def install_fake_vllm(gold: dict[str, str], fail_fewshot_once: bool = False) -> None:
+def fake_vllm_module(gold: dict[str, str], fail_fewshot_once: bool = False) -> types.ModuleType:
+    """A fake `vllm` module (LLM, SamplingParams) whose model copies gold train answers part of the time."""
     failures = {"left": int(fail_fewshot_once)}
 
     class SamplingParams:
@@ -82,6 +83,16 @@ def install_fake_vllm(gold: dict[str, str], fail_fewshot_once: bool = False) -> 
 
     vllm = types.ModuleType("vllm")
     vllm.__version__, vllm.LLM, vllm.SamplingParams = "fake", LLM, SamplingParams
+    return vllm
+
+
+def train_gold() -> dict[str, str]:
+    train = pd.read_csv(ROOT / "data" / "train.csv", dtype={"id": str, "answer": str})
+    return dict(zip(train["statement"], train["answer"]))
+
+
+def install_fake_vllm(gold: dict[str, str], fail_fewshot_once: bool = False) -> None:
+    vllm = fake_vllm_module(gold, fail_fewshot_once)
     torch = types.ModuleType("torch")
     torch.__version__, torch.cuda = "fake", types.SimpleNamespace(device_count=lambda: 2, empty_cache=lambda: None)
     sys.modules.update(vllm=vllm, torch=torch)
