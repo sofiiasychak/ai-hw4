@@ -36,14 +36,16 @@ def model_name(model_id: str) -> str:
     return MODEL_NAMES.get(model_id, model_id.split("/")[-1])
 
 
-def load_lines(results_dir: Path) -> pd.DataFrame:
-    """02_prompting lines of results.jsonl; for a repeated (model, strategy, normalization) the latest line wins."""
+def load_lines(results_dir: Path, trials: bool = False) -> pd.DataFrame:
+    """02_prompting lines of results.jsonl; for a repeated (model, strategy, normalization) the latest line wins.
+    trials=True keeps the max_num_seqs trial runs (strategy cot_seqs<n>)."""
     rows = [json.loads(line) for line in (results_dir / "results.jsonl").read_text().splitlines() if line.strip()]
     df = pd.DataFrame([r for r in rows if r.get("notebook") == NOTEBOOK])
     if df.empty:
         raise SystemExit(f"no {NOTEBOOK} lines in {results_dir / 'results.jsonl'}")
     df["name"] = df["model"].map(model_name)
-    df = df[~df["strategy"].str.contains("_seqs")]  # a max_num_seqs trial that was reverted (seqs_check)
+    if not trials:
+        df = df[~df["strategy"].str.contains("_seqs")]  # a max_num_seqs trial that was reverted (seqs_check)
     return df.drop_duplicates(["model", "strategy", "normalization"], keep="last")
 
 
@@ -191,7 +193,7 @@ def main() -> None:
           "post-processing. Best per model in bold. A per-skill normalization rule was also tried (on the 01 "
           "baseline): it changed no answer, so it is not used.", "",
           accuracy_table(df), "", "## Answers, fallbacks and time (normalization off)", "", rates_table(df), "",
-          "Batch size (vLLM `max_num_seqs`):", "", *seqs_notes(df), ""]
+          "Batch size (vLLM `max_num_seqs`):", "", *seqs_notes(load_lines(args.results_dir, trials=True)), ""]
 
     overall = sel.loc[sel["val_acc"].idxmax()]
     md += [f"**Best configuration:** {overall['name']} · `{overall['strategy']}` + statement normalization · "

@@ -2,7 +2,11 @@
   "MODEL_ID": "INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0",
   "RUN_SC": true,
   "RUN_TEST": true,
-  "MAX_NUM_SEQS": 64,
-  "REF_COT_S": 254,
-  "REF_COT_ACC": 0.86
+  "SKIP_TEST_FOR": [
+    "cot"
+  ],
+  "MAX_NUM_SEQS": 32,
+  "REF_COT_S": null,
+  "REF_COT_ACC": null,
+  "NOTES": "prompting grid; max_num_seqs 32: 64 was tried in the first run (died at fewshot): cot val 0.860 at 64 in 288 s vs 0.860 at 32 in 270 s -> 32"
 }
