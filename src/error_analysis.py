@@ -5,8 +5,10 @@ typical_errors, raw (model output), pred (canonical answer or empty), correct.
 """
 from __future__ import annotations
 
+import ast
 import json
 import math
+import re
 from fractions import Fraction
 
 import pandas as pd
@@ -142,3 +144,62 @@ def compare_runs(a: pd.DataFrame, b: pd.DataFrame) -> dict:
     return {"n": int(len(both)), "acc_a": round(float(ca.mean()), 4), "acc_b": round(float(cb.mean()), 4),
             "only_a": int((ca & ~cb).sum()), "only_b": int((cb & ~ca).sum()),
             "mcnemar_p": round(mcnemar_p(ca, cb), 4)}
+
+
+# ---------------- wrong answers of the tool strategies (model-written Python) ----------------
+TOOL_ERROR_CATEGORIES = ("program error/timeout", "answer form", "rounding", "number construction",
+                         "reasoning/setup")
+_COMMA_DECIMAL_RE = re.compile(r"(\d+),(\d+)")
+_ROUNDING_WORDS = ("округл", "заокругл")
+
+
+def _code(raw) -> str:
+    """The program(s) in a tool output (all fenced python blocks)."""
+    from tool_exec import extract_code_blocks
+    return "\n".join(extract_code_blocks(raw if isinstance(raw, str) else ""))
+
+
+def number_construction_issue(code: str, statement: str) -> str | None:
+    """How the program built the problem's numbers wrongly, if visibly: Decimal from a float, a comma decimal
+    written as a tuple (17,7), or float arithmetic for a decimal statement. None if nothing is visible."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return None
+    uses_decimal = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "Decimal":
+            uses_decimal = True
+            arg = node.args[0] if node.args else None
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, float):
+                return "Decimal from a float literal"
+            if isinstance(arg, ast.BinOp) or (isinstance(arg, ast.Call) and getattr(arg.func, "id", "") == "float"):
+                return "Decimal from a float expression"
+    for whole, frac in _COMMA_DECIMAL_RE.findall(statement):
+        if re.search(rf"(?<![\w.'\"]){whole},\s*{frac}(?![\w'\"])", code):
+            return "comma decimal read as two numbers"
+    floats = [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, float)]
+    if _COMMA_DECIMAL_RE.search(statement) and floats and not uses_decimal:
+        return "float arithmetic for decimals"
+    return None
+
+
+def tool_error_category(row) -> str:
+    """Why a tool-strategy answer is wrong (TOOL_ERROR_CATEGORIES), checked in that order; 'correct' if right.
+
+    program error/timeout: the program gave no answer (crash, timeout, unsafe code, no block) and the fallback
+    answer is wrong; answer form: right value, other written form; rounding: a rounding problem; number
+    construction: see number_construction_issue; reasoning/setup: the program ran and built its numbers
+    plausibly, but computed the wrong thing.
+    """
+    if row["correct"]:
+        return "correct"
+    if row.get("source") in ("fallback", "none") or row["pred"] is None:
+        return "program error/timeout"
+    if _value(row["pred"]) is not None and _value(row["pred"]) == _value(row["answer"]):
+        return "answer form"
+    if any(w in str(row["statement"]).lower() for w in _ROUNDING_WORDS):
+        return "rounding"
+    if number_construction_issue(_code(row.get("raw")), str(row["statement"])):
+        return "number construction"
+    return "reasoning/setup"

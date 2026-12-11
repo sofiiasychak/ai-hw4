@@ -90,3 +90,31 @@ def test_load_val_outputs_normalized_view(tmp_path):
     assert load_val_outputs(path)["pred"].tolist() == ["1220.0", "0.926"]
     view = load_val_outputs(path, "statement")
     assert view["pred"].tolist() == ["1220", "463/500"] and view["correct"].all()
+
+
+def test_number_construction_issue():
+    from error_analysis import number_construction_issue
+
+    st = "Обчисли: 17,7 - 2,35"
+    assert number_construction_issue("from decimal import Decimal\nanswer = Decimal(17.7) - Decimal('2.35')", st) \
+        == "Decimal from a float literal"
+    assert number_construction_issue("a = 17,7\nanswer = a", st) == "comma decimal read as two numbers"
+    assert number_construction_issue("answer = 17.7 - 2.35", st) == "float arithmetic for decimals"
+    assert number_construction_issue("from decimal import Decimal\nanswer = Decimal('17.7') - Decimal('2.35')", st) \
+        is None
+    assert number_construction_issue("answer = 12 * 3", "Обчисли: 12 · 3") is None
+
+
+def test_tool_error_category():
+    from error_analysis import tool_error_category
+
+    base = {"statement": "Обчисли: 17,7 - 2,35", "answer": "15.35", "correct": False, "source": "code",
+            "raw": "```python\nanswer = 17.7 - 2.35\nprint(answer)\n```\nВідповідь: 15.35"}
+    assert tool_error_category({**base, "correct": True, "pred": "15.35"}) == "correct"
+    assert tool_error_category({**base, "source": "fallback", "pred": "15"}) == "program error/timeout"
+    assert tool_error_category({**base, "pred": "307/20"}) == "answer form"
+    assert tool_error_category({**base, "pred": "15.3"}) == "number construction"
+    assert tool_error_category({**base, "statement": "Округли 4567 до сотень.", "answer": "4600",
+                                "pred": "4500"}) == "rounding"
+    ok_code = "```python\nfrom decimal import Decimal\nanswer = Decimal('17.7') + Decimal('2.35')\n```"
+    assert tool_error_category({**base, "raw": ok_code, "pred": "20.05"}) == "reasoning/setup"
