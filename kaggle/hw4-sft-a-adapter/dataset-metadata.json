@@ -1,0 +1,10 @@
+{
+  "title": "hw4-sft-a-adapter",
+  "id": "sofiiasychak/hw4-sft-a-adapter",
+  "subtitle": "SFT A LoRA adapter (MamayLM, tool_cot) for UCU AI 2026 HW4",
+  "licenses": [
+    {
+      "name": "other"
+    }
+  ]
+}
