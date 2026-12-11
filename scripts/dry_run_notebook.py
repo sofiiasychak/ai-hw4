@@ -53,7 +53,9 @@ def _prime_factors(n: int) -> set[int]:
     return out | ({n} if n > 1 else set())
 
 
-def install_fake_vllm(gold: dict[str, str]) -> None:
+def install_fake_vllm(gold: dict[str, str], fail_fewshot_once: bool = False) -> None:
+    failures = {"left": int(fail_fewshot_once)}
+
     class SamplingParams:
         def __init__(self, n=1, temperature=1.0, top_p=1.0, max_tokens=16, seed=None):
             self.n, self.temperature, self.top_p, self.max_tokens, self.seed = n, temperature, top_p, max_tokens, seed
@@ -66,6 +68,9 @@ def install_fake_vllm(gold: dict[str, str]) -> None:
                 raise RuntimeError("CUDA out of memory (fake)")
 
         def chat(self, conversations, params, use_tqdm=False):
+            if failures["left"] and len(conversations[0]) > 1:  # few-shot: like the Dynamo recompile-limit crash
+                failures["left"] -= 1
+                raise RuntimeError("EngineCore encountered an issue (fake)")
             outs = []
             for conv in conversations:
                 prompt = conv[-1]["content"]
@@ -82,9 +87,9 @@ def install_fake_vllm(gold: dict[str, str]) -> None:
     sys.modules.update(vllm=vllm, torch=torch)
 
 
-def dry_run(notebook: Path, overrides: dict, out_dir: Path) -> None:
+def dry_run(notebook: Path, overrides: dict, out_dir: Path, fail_fewshot_once: bool = False) -> None:
     train = pd.read_csv(ROOT / "data" / "train.csv", dtype={"id": str, "answer": str})
-    install_fake_vllm(dict(zip(train["statement"], train["answer"])))
+    install_fake_vllm(dict(zip(train["statement"], train["answer"])), fail_fewshot_once)
     # what the skipped Kaggle inputs cell defines
     ns = {"os": os, "sys": sys, "time": time, "Path": Path, "T_START": time.time(),
           "SRC_DIR": ROOT / "results", "DATA_DIR": ROOT / "data", "MODEL_PATH": None}
@@ -105,10 +110,12 @@ def main() -> None:
     parser.add_argument("notebook", type=Path)
     parser.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE",
                         help="override parameters (Python literals), e.g. RUN_TEST=False")
+    parser.add_argument("--fail-fewshot-once", action="store_true",
+                        help="the fake engine dies on the first few-shot batch (tests the restart path)")
     args = parser.parse_args()
     overrides = {k: ast.literal_eval(v) for k, v in (s.split("=", 1) for s in args.set)}
     out_dir = Path(tempfile.mkdtemp(prefix="dry_run_"))
-    dry_run(args.notebook, overrides, out_dir)
+    dry_run(args.notebook, overrides, out_dir, args.fail_fewshot_once)
     print("outputs in", out_dir, ":", sorted(p.name for p in out_dir.iterdir()))
 
 
