@@ -1,0 +1,4 @@
+{
+  "MODEL_ID": "INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0",
+  "RUN": "sft_A_teacher"
+}

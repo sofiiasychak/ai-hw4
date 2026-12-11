@@ -21,7 +21,7 @@ import pandas as pd
 from answer_format import apply_form_rules, evaluate_form_rules, form_rules, statement_form
 from answer_utils import is_correct
 from error_analysis import add_categories, per_skill, summarize
-from hw4_data import load_data, make_submission, split_val
+from hw4_data import check_submission, load_data, make_submission, split_val
 from llm_runtime import ENGINE_ARGS, attention_for, chat, kv_cache_tokens, load_llm, looks_garbled
 from predict import predict, source_rates
 from prompting import STRATEGIES, build_messages
@@ -95,10 +95,13 @@ def main(argv=None) -> None:
     extra = json.loads(args.extra.read_text()) if args.extra else {}
     tag = f"{args.model_id.split('/')[-1]}__{args.run}"
 
-    engine = {**ENGINE_ARGS, "max_num_seqs": args.max_num_seqs, "gpu_memory_utilization": args.gpu_memory_utilization}
+    # NCCL instead of vLLM's custom all-reduce: in the 04 kernel the custom kernel failed while capturing CUDA graphs
+    # ("custom_all_reduce.cuh:166 'invalid argument'") and the engine did not start
+    engine = {**ENGINE_ARGS, "max_num_seqs": args.max_num_seqs, "gpu_memory_utilization": args.gpu_memory_utilization,
+              "disable_custom_all_reduce": True}
     t0 = time.time()
     llm = load_llm(args.model_path, "float32", args.n_gpus, args.seed, max_num_seqs=args.max_num_seqs,
-                   gpu_memory_utilization=args.gpu_memory_utilization)
+                   gpu_memory_utilization=args.gpu_memory_utilization, disable_custom_all_reduce=True)
     load_s = time.time() - t0
     params = SamplingParams(temperature=0.0, max_tokens=args.max_tokens)
     strategies = [s for s in args.strategies.split(",") if s]
@@ -137,7 +140,9 @@ def main(argv=None) -> None:
         pd.DataFrame({"id": test["id"], "raw": raw, "pred": pred["pred"], "source": pred["source"]}).to_csv(
             args.out_dir / f"test_raw_{tag}_{args.test_strategy}.csv", index=False)
         sub, n_missing = make_submission(sample_sub, test["id"], answers)
+        checks = check_submission(sub, sample_sub)
         sub.to_csv(args.out_dir / (args.submission or f"submission_{tag}.csv"), index=False)
+        print(f"[evaluate] submission checks: {checks}", flush=True)
         print(f"[evaluate] test {args.test_strategy}: {gen_s / 60:.1f} min | missing answers -> '0': {n_missing} | "
               f"{source_rates(pred)}", flush=True)
     print(f"[evaluate] done in {(time.time() - t_start) / 60:.1f} min", flush=True)

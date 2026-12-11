@@ -1,0 +1,22 @@
+{
+  "id": "sofiiasychak/hw4-04-sft-eval-mamay",
+  "title": "hw4-04-sft-eval-mamay",
+  "code_file": "../../notebooks/04b_sft_eval.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "sofiiasychak/hw4-src"
+  ],
+  "competition_sources": [
+    "ukrainian-school-math-slm-hw4-ucu-ai-2026"
+  ],
+  "kernel_sources": [
+    "sofiiasychak/hw4-04-sft-mamay"
+  ],
+  "model_sources": []
+}
