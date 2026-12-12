@@ -1,0 +1,10 @@
+{
+  "MODEL_ID": "INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0",
+  "RUN": "sft_B_teacher_verified",
+  "ADAPTER": "sofiiasychak/hw4-sft-b-adapter",
+  "LOSS_FILE": "sft_B_teacher_verified_loss.csv",
+  "EVAL_STRATEGIES": "tool_cot",
+  "TEST_STRATEGY": "",
+  "SUBMISSION": "",
+  "NOTES": "SFT B ablation: teacher-verified examples only (no steps-only fallback), same hyperparameters as SFT A; evaluation rerun (04b) from the hw4-04-sft-b-mamay adapter"
+}

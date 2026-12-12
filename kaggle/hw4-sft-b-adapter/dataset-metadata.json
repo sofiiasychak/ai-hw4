@@ -1,0 +1,10 @@
+{
+  "title": "hw4-sft-b-adapter",
+  "id": "sofiiasychak/hw4-sft-b-adapter",
+  "subtitle": "SFT B LoRA adapter (ablation, no steps-only fallback) for UCU AI 2026 HW4",
+  "licenses": [
+    {
+      "name": "other"
+    }
+  ]
+}

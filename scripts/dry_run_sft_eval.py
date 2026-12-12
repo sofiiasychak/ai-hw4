@@ -2,6 +2,7 @@
 vLLM in the evaluation subprocess.
 
     python scripts/dry_run_sft_eval.py [--adapter-dir outputs/hw4-04-sft-mamay/adapter]
+        [--params kaggle/hw4-04-sft-eval-b-mamay/params.json]   # a kernel's parameters, as `push` injects them
 
 Nothing is merged or generated: the fake PEFT model reports loaded LoRA weights and writes a config file. The point is
 that every cell, the merge call and its check, the evaluation subprocess (src/evaluate.py with the fake vLLM of
@@ -76,8 +77,8 @@ def install_fakes(lora_loaded: bool = True) -> None:
     sys.modules.update(torch=torch, transformers=transformers, peft=peft)
 
 
-def fake_adapter_input(tmp: Path, adapter_dir: Path | None) -> Path:
-    """What the 04 kernel output holds: adapter/ (config, model card draft) and sft_A_loss.csv."""
+def fake_adapter_input(tmp: Path, adapter_dir: Path | None, loss_file: str = "sft_A_loss.csv") -> Path:
+    """What the 04 kernel output holds: adapter/ (config, model card draft) and its loss CSV."""
     out = tmp / "hw4-04-sft-mamay"
     if adapter_dir:
         (out / "adapter").mkdir(parents=True)
@@ -87,7 +88,7 @@ def fake_adapter_input(tmp: Path, adapter_dir: Path | None) -> Path:
         (out / "adapter").mkdir(parents=True)
         (out / "adapter" / "adapter_config.json").write_text(json.dumps({"peft_type": "LORA", "r": 16}))
         (out / "adapter" / "README.md").write_text("# card\n\n## Validation\n\n(draft: added after evaluation)\n")
-    (out / "sft_A_loss.csv").write_text("loss,step,eval_loss,train_runtime\n0.5,5,,\n0.11,235,,\n,238,0.14,\n"
+    (out / loss_file).write_text("loss,step,eval_loss,train_runtime\n0.5,5,,\n0.11,235,,\n,238,0.14,\n"
                                         ",238,,5189.4\n")
     return out
 
@@ -96,12 +97,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--adapter-dir", type=Path, default=None)
     parser.add_argument("--lora-not-loaded", action="store_true", help="the merge check must fail")
+    parser.add_argument("--params", type=Path, default=None, help="a kernel's params.json, applied as overrides")
     args = parser.parse_args()
+    params = json.loads(args.params.read_text()) if args.params else {}
+    loss_file = params.get("LOSS_FILE", "sft_A_loss.csv")
     tmp = Path(tempfile.mkdtemp(prefix="dry_sft_eval_"))
     out_dir = tmp / "working"
     out_dir.mkdir()
     src_dir = fake_dataset_dir(tmp, 20)
-    adapter_input = fake_adapter_input(tmp, args.adapter_dir)
+    adapter_input = fake_adapter_input(tmp, args.adapter_dir, loss_file)
     fakes = tmp / "fakes" / "vllm"
     fakes.mkdir(parents=True)
     (fakes / "__init__.py").write_text(FAKE_VLLM_PACKAGE.format(scripts=str(ROOT / "scripts")))
@@ -110,9 +114,9 @@ def main() -> None:
 
     ns = {"os": os, "sys": sys, "time": time, "Path": Path, "T_START": time.time(), "SRC_DIR": src_dir,
           "DATA_DIR": ROOT / "data", "ADAPTER_DIR": adapter_input / "adapter",
-          "LOSS_CSV": adapter_input / "sft_A_loss.csv", "MODEL_PATH": None}
+          "LOSS_CSV": adapter_input / loss_file, "MODEL_PATH": None}
     sys.path.append(str(src_dir))
-    overrides = {"TMP_DIR": str(tmp / "kaggle_tmp")}
+    overrides = {**params, "TMP_DIR": str(tmp / "kaggle_tmp")}
     for cell in json.loads(NOTEBOOK.read_text())["cells"]:
         src = "".join(cell["source"])
         if cell["cell_type"] != "code" or "find_input_dir" in src or src.startswith("%%capture"):
