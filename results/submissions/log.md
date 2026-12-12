@@ -13,6 +13,10 @@ split (`results/val_ids.json`, n = 400) only, never on public scores.
   self-consistency n=8 (T=0.7, top-p 0.95) with greedy tie-break, statement normalization; val 0.9525 (02 `sc8_cot`,
   same procedure). All 3561 rows answered, submission checks passed; 87.4% of answers equal the greedy answer.
 
+- `submission_sft_A.csv` (kernel `hw4-04-sft-eval-mamay`, v3, 2026-12-12): MamayLM + SFT A LoRA (Qwen3-4B teacher
+  distillation), `tool_cot`, greedy, statement normalization; val 0.9800 (McNemar vs the SC n=8 run: 17 vs 6,
+  p = 0.035). All 3561 rows answered, submission checks passed; 92.4% of answers equal the SC n=8 file.
+
 ## Notes
 
 - **01 baseline MamayLM, val–public gap of 3.3 pp is within sampling noise.** 95% intervals: val 0.860 ± 0.034
