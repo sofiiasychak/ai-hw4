@@ -14,9 +14,9 @@
 | SFT | vs | SFT % | other % | only SFT right | only other right | McNemar p |
 |---|---|---|---|---|---|---|
 | tool_cot greedy | MamayLM cot SC n=8 | 98.0 | 95.2 | 17 | 6 | 0.0347 |
-| tool_cot greedy | Gemma tool_cot greedy | 98.0 | 89.2 | 40 | 5 | 0.0 |
-| tool_cot greedy | MamayLM tool_cot greedy (before SFT) | 98.0 | 81.2 | 71 | 4 | 0.0 |
-| tool_cot greedy | MamayLM cot greedy (before SFT) | 98.0 | 86.8 | 52 | 7 | 0.0 |
+| tool_cot greedy | Gemma tool_cot greedy | 98.0 | 89.2 | 40 | 5 | <0.0001 |
+| tool_cot greedy | MamayLM tool_cot greedy (before SFT) | 98.0 | 81.2 | 71 | 4 | <0.0001 |
+| tool_cot greedy | MamayLM cot greedy (before SFT) | 98.0 | 86.8 | 52 | 7 | <0.0001 |
 | cot greedy | MamayLM cot greedy (before SFT) | 91.8 | 86.8 | 41 | 21 | 0.0151 |
 | cot greedy | MamayLM cot SC n=8 | 91.8 | 95.2 | 12 | 26 | 0.0336 |
 
