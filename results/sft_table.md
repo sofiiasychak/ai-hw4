@@ -1,5 +1,7 @@
 # SFT sft_A_teacher: validation (400 rows, statement normalization)
 
+LoRA adapter on Hugging Face (public): https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora
+
 | configuration | val % |
 |---|---|
 | SFT sft_A_teacher · tool_cot greedy | 98.0 |

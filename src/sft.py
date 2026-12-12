@@ -62,7 +62,7 @@ def model_card(base_model: str, run: str, config: dict, data: dict, results: dic
     lines = ["---", f"base_model: {base_model}", "library_name: peft", "language:", "- uk", "tags:", "- lora",
              "- unsloth", "- math", "license: gemma", "---", "",
              f"# {run}: LoRA adapter for {base_model.split('/')[-1]} (Ukrainian grade-5 math)", "",
-             "A QLoRA adapter (Unsloth, 4-bit, fp16) that teaches the model to solve Ukrainian grade-5 math problems in "
+             "A QLoRA adapter (Unsloth, 4-bit base, float32 compute: Unsloth does not train Gemma 3 in fp16) that teaches the model to solve Ukrainian grade-5 math problems in "
              "the `tool_cot` format: a short explanation in Ukrainian, one Python block that computes `answer` "
              "exactly (`Decimal` / `Fraction`, rounding half up only when asked), then `Відповідь: X`. The program is "
              "run in a sandbox and its printed value is the answer.", "",

@@ -35,6 +35,14 @@ Images go into the `images/` folder:
 
 <!-- ![Training loss](images/loss.png) -->
 
+## Fine-tuned model on Hugging Face
+
+The best model, SFT A, is public as a LoRA adapter for `INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0`:
+[ssychak/mamaylm-4b-ukr-math5-lora](https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora). It was trained on
+verified Qwen3-4B teacher solutions in the `tool_cot` format (explanation, a Python program that computes the answer,
+`Відповідь: X`). Validation (400 rows, greedy, statement normalization): `tool_cot` 0.980, `cot` 0.9175. Kaggle public
+leaderboard: 0.98314.
+
 ## Conclusion
 
 > Summarize your findings here.

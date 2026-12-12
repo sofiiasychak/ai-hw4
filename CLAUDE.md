@@ -133,6 +133,8 @@ data/, outputs/                        gitignored: competition data, downloaded 
 - Hugging Face publishing (Step 5) runs from the user's machine, not from Kaggle: the training kernel saves the LoRA
   adapter + model card to its output, we download it with `kaggle kernels output`, and upload it with `hf upload`
   after the user has run `hf auth login` locally. Never put an HF token into a notebook, dataset or the repo.
+- SFT A is public on Hugging Face (uploaded by the user, 2026-12-12):
+  https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora. SFT B is not published unless it beats SFT A.
 
 ```bash
 python -m pytest -q                                   # before every dataset version and commit

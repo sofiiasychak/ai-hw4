@@ -21,6 +21,7 @@ from error_analysis import compare_runs, load_val_outputs, per_skill  # noqa: E4
 MAMAY, GEMMA = "MamayLM-Gemma-3-4B-IT-v1.0", "gemma-3-4b-it"
 NORM = "statement"
 FALLBACK_SKILLS = ["N-ADD-MULTI", "N-SUB-MULTI", "N-DIV-MULTI", "D-ADD", "D-SUB"]
+PUBLISHED = {"sft_A_teacher": "https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora"}  # public LoRA adapters
 
 
 def references(raw: Path) -> dict[str, Path]:
@@ -113,6 +114,7 @@ def main() -> None:
                                                                  else pct(v)))
 
     md = [f"# SFT {args.run}: validation (400 rows, statement normalization)", "",
+          *([f"LoRA adapter on Hugging Face (public): {PUBLISHED[args.run]}", ""] if args.run in PUBLISHED else []),
           md_table(pd.DataFrame(acc)), "", "## Paired comparisons (McNemar, same 400 rows)", "",
           md_table(pd.DataFrame(tests)), "",
           "## The five arithmetic skills covered only by the steps-only fallback (accuracy %, 14–16 rows each: noisy)",
