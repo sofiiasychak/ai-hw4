@@ -1,7 +1,7 @@
 """Dry-run notebooks/04_sft.ipynb locally (CPU only): fake Unsloth/TRL/datasets/torch, and a fake vLLM in the
 evaluation subprocess.
 
-    python scripts/dry_run_sft.py [--examples 60]
+    python scripts/dry_run_sft.py [--examples 60] [--params kaggle/hw4-04-sft-b-mamay/params.json]
 
 Nothing is trained: the fake trainer writes a made-up loss curve. The point is that every cell, the data checks, the
 saving, the evaluation subprocess (src/evaluate.py with the fake vLLM of dry_run_notebook.py), the results lines and
@@ -124,8 +124,8 @@ def install_fakes() -> None:
                         "torch": torch})
 
 
-def fake_dataset_dir(tmp: Path, n_examples: int) -> Path:
-    """A flat copy of what the hw4-src dataset holds: src/*.py, val_ids.json and a fake teacher_sft.jsonl."""
+def fake_dataset_dir(tmp: Path, n_examples: int, sft_file: str = "teacher_sft.jsonl") -> Path:
+    """A flat copy of what the hw4-src dataset holds: src/*.py, val_ids.json and a fake SFT file `sft_file`."""
     src = tmp / "hw4-src"
     src.mkdir()
     for f in (ROOT / "src").glob("*.py"):
@@ -140,18 +140,21 @@ def fake_dataset_dir(tmp: Path, n_examples: int) -> Path:
                          "solution": fake_solution(r.statement, r.answer, json.loads(r.steps or "[]"), k, True)
                          .split("</think>\n\n", 1)[-1].replace("**Відповідь:**", "Відповідь:"),
                          "source": "teacher"})
-    (src / "teacher_sft.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
+    (src / sft_file).write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
     return src
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--examples", type=int, default=60)
+    parser.add_argument("--params", type=Path, default=None,
+                        help="a kernel's params.json (e.g. kaggle/hw4-04-sft-b-mamay/params.json), applied as overrides")
     args = parser.parse_args()
+    params = json.loads(args.params.read_text()) if args.params else {}
     tmp = Path(tempfile.mkdtemp(prefix="dry_sft_"))
     out_dir = tmp / "working"
     out_dir.mkdir()
-    src_dir = fake_dataset_dir(tmp, args.examples)
+    src_dir = fake_dataset_dir(tmp, args.examples, params.get("SFT_FILE", "teacher_sft.jsonl"))
     fakes = tmp / "fakes" / "vllm"
     fakes.mkdir(parents=True)
     (fakes / "__init__.py").write_text(FAKE_VLLM_PACKAGE.format(scripts=str(ROOT / "scripts")))
@@ -161,7 +164,7 @@ def main() -> None:
     ns = {"os": os, "sys": sys, "time": time, "Path": Path, "T_START": time.time(), "SRC_DIR": src_dir,
           "DATA_DIR": ROOT / "data"}
     sys.path.append(str(src_dir))
-    overrides = {"INSTALL_EVAL_ENV": False, "TMP_DIR": str(tmp / "kaggle_tmp")}
+    overrides = {**params, "INSTALL_EVAL_ENV": False, "TMP_DIR": str(tmp / "kaggle_tmp")}
     for cell in json.loads(NOTEBOOK.read_text())["cells"]:
         src = "".join(cell["source"])
         if cell["cell_type"] != "code" or "find_input_dir" in src or src.startswith("%%capture"):

@@ -1,0 +1,9 @@
+{
+  "MODEL_ID": "INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0",
+  "RUN": "sft_B_teacher_verified",
+  "SFT_FILE": "teacher_sft_B.jsonl",
+  "EVAL_STRATEGIES": "tool_cot",
+  "TEST_STRATEGY": "",
+  "SUBMISSION": "",
+  "NOTES": "SFT B ablation: SFT A's data without the steps-only fallback (teacher-verified only), same hyperparameters; val only"
+}
