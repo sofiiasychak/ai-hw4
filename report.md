@@ -45,7 +45,8 @@ Training on the checked teacher solutions gave the largest increase: from 81.2% 
 
 ## Final submissions
 
-I selected the two final submissions with the validation set, not with the public leaderboard. The first is SFT A with Python programs (validation 98.0%, public 0.983, private **0.974**). The second is MamayLM with a vote of 8 solutions (validation 95.2%, public 0.936, private 0.940). The first simple submission got 0.827 on the public leaderboard. The private results agree with the validation results.
+I selected the two final submissions with the validation set, not with the public leaderboard. The first is SFT A(`submission_sft_A.csv`) with Python programs (validation 98.0%, public 0.983, private **0.974**). The second is MamayLM with a vote of 8 solutions (validation 95.2%, public 0.936, private 0.940; `submission_final_mamay_cot_sc8.csv`). The first simple submission got 0.827 on the public leaderboard. The private results agree with the validation results.
+
 
 ## Appendix
 
