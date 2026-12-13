@@ -51,7 +51,7 @@ def test_bold_answer_line_is_formatting_only():
 
 
 def test_steps_found_in_text_or_program_values():
-    assert steps_present(json.dumps(["137/20"]), "Маємо 6,85 кг.")          # same value, other form
+    assert steps_present(json.dumps(["137/20"]), "Маємо 6,85 кг.")
     assert steps_present(json.dumps(["10"]), "без чисел", values=("10",))
     assert not steps_present(json.dumps(["10", "7"]), "Маємо 10.")
     assert steps_present("[]", "")
@@ -62,7 +62,7 @@ def test_select_sft_keeps_two_distinct_verified_solutions():
                          "statement": ["s1", "s2", "s3"], "answer": ["1", "2", "3"]})
     raw = pd.DataFrame([
         {"id": "a", "pass": 1, "sample": 0, "text": "x  y", "ok": True},
-        {"id": "a", "pass": 1, "sample": 1, "text": "x y", "ok": True},      # same text up to spaces
+        {"id": "a", "pass": 1, "sample": 1, "text": "x y", "ok": True},
         {"id": "a", "pass": 1, "sample": 2, "text": "z", "ok": True},
         {"id": "a", "pass": 1, "sample": 3, "text": "w", "ok": True},
         {"id": "b", "pass": 1, "sample": 0, "text": "bad", "ok": False},
@@ -96,7 +96,7 @@ def test_quantize_only_when_the_problem_asks_to_round():
             "Відповідь: 4005")
     assert verify(code, "4005", "[]", 100, statement="Обчисли: 8010 : 2")["reasons"] == ["no_needless_rounding"]
     assert verify(code, "4005", "[]", 100, statement="Обчисли 8010 : 2 і округли до одиниць.")["ok"]
-    assert verify(code, "4005", "[]", 100)["ok"]  # without the statement the check is skipped
+    assert verify(code, "4005", "[]", 100)["ok"]
 
 
 def test_select_sft_fallback_only_for_problems_without_a_verified_sample():
@@ -127,7 +127,7 @@ def test_answer_from_statement_follows_the_data_flow():
     assert answer_from_statement('from decimal import Decimal\nanswer = Decimal("3.54") - Decimal("2.6")',
                                  "Обчисли: 3,54 - 2,6")
     assert answer_from_statement('from fractions import Fraction\nprint(Fraction("18/27").denominator)',
-                                 "Скороти дріб 18/27.")                       # no `answer`: the printed value
+                                 "Скороти дріб 18/27.")                       # printed value
     typed = '# 10 * 10 = 100, 100 + 7 = 107\nfrom decimal import Decimal\nanswer = Decimal("107")\nprint(answer)'
     assert answer_from_statement(typed, "Запиши в міліметрах: 10 см 7 мм.") is False
     assert answer_from_statement("answer = (", "1 + 1") is None
@@ -135,6 +135,6 @@ def test_answer_from_statement_follows_the_data_flow():
 
 def test_verify_rejects_a_typed_in_answer_only_with_the_statement():
     typed = GOOD.replace('answer = a + b', 'answer = Decimal("3.75")')
-    assert reasons(typed) == []                                               # Colab ran without the statement
+    assert reasons(typed) == []
     assert verify(typed, GOLD, "[]", 120, statement=STATEMENT)["reasons"] == ["from_statement"]
     assert verify(GOOD, GOLD, "[]", 120, statement=STATEMENT)["reasons"] == []

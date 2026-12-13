@@ -1,4 +1,3 @@
-"""Tests for src/tool_exec.py: code extraction, sandboxed execution, answer reading, isolation layers."""
 import sys
 
 import pytest
@@ -25,8 +24,8 @@ def test_extract_code_blocks_none(text):
     [
         ("print(2 + 3)", "5"),
         ("print('Відповідь:', 17.5)", "17.5"),
-        ("print(0.1 * 177)", "17.7"),  # float noise is rounded away
-        ("x = 1\nprint(x)\nanswer = 2", "2"),  # `answer` wins over printed lines
+        ("print(0.1 * 177)", "17.7"),  # float noise
+        ("x = 1\nprint(x)\nanswer = 2", "2"),  # `answer` wins
         ("result = 7 * 6", "42"),
         ("from fractions import Fraction\nanswer = Fraction(18, 20)", "9/10"),
         ("import fractions\nprint(fractions.Fraction(3, 4) + fractions.Fraction(1, 4))", "1"),
@@ -84,7 +83,7 @@ def test_static_check_rejects(code):
     assert not result.ok and result.error.startswith("unsafe")
 
 
-# ---------------- isolation: runtime layers alone (static check switched off) ----------------
+# ---------------- runtime isolation ----------------
 @pytest.fixture
 def no_static_check(monkeypatch):
     monkeypatch.setattr(tool_exec, "check_code", lambda code: None)
@@ -94,11 +93,11 @@ def no_static_check(monkeypatch):
     "code, error_start",
     [
         ("import os", "ImportError"),                                     # import whitelist
-        ("import fractions\nprint(fractions.sys)", "AttributeError"),     # module copies hold no submodules
+        ("import fractions\nprint(fractions.sys)", "AttributeError"),
         ("print(open('x.txt', 'w'))", "NameError"),                        # builtins whitelist
         ("abs.__self__.open('x.txt', 'w')", "PermissionError"),             # audit hook: files
         ("abs.__self__.open('/etc/hosts').read()", "PermissionError"),
-        ("abs.__self__.__import__('socket')", "PermissionError"),          # audit hook: new imports (network)
+        ("abs.__self__.__import__('socket')", "PermissionError"),
         ("abs.__self__.__import__('os').system('echo hi')", "PermissionError"),  # audit hook: processes
         ("abs.__self__.__import__('os').listdir('.')", "PermissionError"),       # audit hook: os.*
     ],
@@ -143,19 +142,18 @@ def test_execute_many_keeps_order():
     assert answers == [str(i * 10) for i in range(8)] + [None]
 
 
-# Grade 5 rounds half up; Python's round() rounds half to even. The tool prompts ask for this Decimal pattern.
 @pytest.mark.parametrize("code, expected", [
     ("from decimal import Decimal, ROUND_HALF_UP\n"
      "answer = Decimal(str(2.5)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)", "3"),
     ("from decimal import Decimal, ROUND_HALF_UP\n"
      "answer = Decimal(str(0.125)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)", "0.13"),
-    ("from decimal import Decimal, ROUND_HALF_UP\n"  # whole numbers to hundreds: divide, round, multiply back
+    ("from decimal import Decimal, ROUND_HALF_UP\n"
      "answer = (Decimal(4567) / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * 100", "4600"),
-    ("from decimal import Decimal, ROUND_HALF_UP\n"  # quantize to 1E2 gives 4.6E+3: read as 4600
+    ("from decimal import Decimal, ROUND_HALF_UP\n"
      "answer = Decimal(4567).quantize(Decimal('1E2'), rounding=ROUND_HALF_UP)", "4600"),
     ("from decimal import Decimal, ROUND_HALF_UP\n"
      "print(Decimal(4567).quantize(Decimal('1E2'), rounding=ROUND_HALF_UP))", "4600"),
-    ("answer = round(2.5)", "2"),  # banker's rounding: why the prompts forbid round()
+    ("answer = round(2.5)", "2"),  # banker's rounding
 ])
 def test_round_half_up_pattern(code, expected):
     result = run_code(code)
@@ -167,4 +165,4 @@ def test_run_code_reports_the_values_of_variables():
             "price = Decimal('17.70')\nparts = [Fraction(1, 4), 3]\nflag = True\nanswer = price * 2\nprint(answer)")
     result = run_code(code)
     assert result.ok and result.answer == "35.4"
-    assert set(result.values) == {"17.7", "1/4", "3", "35.4"}  # booleans and modules are not numbers
+    assert set(result.values) == {"17.7", "1/4", "3", "35.4"}

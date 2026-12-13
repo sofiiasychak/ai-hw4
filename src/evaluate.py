@@ -1,13 +1,4 @@
-"""Greedy validation (and test) evaluation of a model with the shared vLLM runtime, as a script in its own process.
-
-    python evaluate.py --model-path /kaggle/tmp/merged --model-id INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0 \
-        --run sft_A_teacher --strategies tool_cot,cot --test-strategy tool_cot --submission submission_sft_A.csv \
-        --data-dir ... --src-dir ... --out-dir /kaggle/working
-
-A fresh process gets the GPUs after training in the same kernel. Writes val_<model>__<run>_<strategy>.csv, one
-results.jsonl line per (strategy, normalization off / statement), and for --test-strategy test_raw_<run>.csv and the
-submission (statement normalization on). Every strategy is zero-shot (no few-shot examples).
-"""
+"""Greedy validation and test evaluation of a model, in its own process."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +17,7 @@ from llm_runtime import ENGINE_ARGS, attention_for, chat, kv_cache_tokens, load_
 from predict import predict, source_rates
 from prompting import STRATEGIES, build_messages
 
-NORM = "statement"  # the default post-processing: answer form by the statement's notation, fitted on the train part
+NORM = "statement"  # default post-processing
 
 
 def conversations(df: pd.DataFrame, strategy: str) -> list:
@@ -95,8 +86,7 @@ def main(argv=None) -> None:
     extra = json.loads(args.extra.read_text()) if args.extra else {}
     tag = f"{args.model_id.split('/')[-1]}__{args.run}"
 
-    # NCCL instead of vLLM's custom all-reduce: in the 04 kernel the custom kernel failed while capturing CUDA graphs
-    # ("custom_all_reduce.cuh:166 'invalid argument'") and the engine did not start
+    # NCCL all-reduce
     engine = {**ENGINE_ARGS, "max_num_seqs": args.max_num_seqs, "gpu_memory_utilization": args.gpu_memory_utilization,
               "disable_custom_all_reduce": True}
     t0 = time.time()

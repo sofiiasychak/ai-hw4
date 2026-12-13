@@ -1,8 +1,4 @@
-"""Error analysis of validation runs: summary metrics, per-skill accuracy, error categories, paired comparison.
-
-Works on the per-row validation table every notebook saves (val_<tag>.csv): columns id, skill, answer (gold),
-typical_errors, raw (model output), pred (canonical answer or empty), correct.
-"""
+"""Error analysis of validation runs: metrics, error categories, paired comparison."""
 from __future__ import annotations
 
 import ast
@@ -16,30 +12,26 @@ import pandas as pd
 from answer_utils import normalize, parse_list
 
 ANSWER_MARKER = "Відповідь"
-# skills that are pure computation (by skill title): where executing model-written code should help most
+# pure computation skills
 ARITHMETIC_SKILLS = ("N-ADD-MULTI", "N-SUB-MULTI", "N-MUL-MULTI", "N-DIV-MULTI", "N-DIVREM", "N-ORDER", "N-POWER",
                      "D-ADD", "D-SUB", "D-MUL10")
 STR_COLS = {"id": str, "answer": str, "pred": str}
 
 
 def load_val_outputs(path, normalization: str = "off") -> pd.DataFrame:
-    """Read a saved val_<tag>.csv keeping ids and answers as strings (empty pred -> None).
-
-    With `normalization` (e.g. "statement"), pred/correct are the normalized columns pred_<n>/correct_<n>.
-    """
+    """Read a saved val_<tag>.csv with ids and answers as strings."""
     head = pd.read_csv(path, nrows=0).columns
     dtype = {**STR_COLS, **{c: str for c in head if c.startswith("pred_")}}
     df = pd.read_csv(path, dtype=dtype, keep_default_na=False)
     if normalization != "off":
         df["pred"], df["correct"] = df[f"pred_{normalization}"], df[f"correct_{normalization}"]
-    pred = df["pred"].astype(object)  # object dtype keeps None (pandas 3 string dtype would turn it into NaN)
+    pred = df["pred"].astype(object)  # keeps None
     df["pred"] = pred.where(pred != "", None)
     df["correct"] = df["correct"].astype(str).str.lower().eq("true")
     return df
 
 
 def _value(answer) -> Fraction | None:
-    """Exact value of a canonical answer ('17.7', '9/10', '1220'), None if it is not a number."""
     try:
         return Fraction(str(answer))
     except (ValueError, ZeroDivisionError):
@@ -47,13 +39,13 @@ def _value(answer) -> Fraction | None:
 
 
 def categorize(row) -> str:
-    """Why a prediction is wrong: no_answer, format (same value, other form), typical_error or other."""
+    """Category of a prediction: correct, no_answer, format, typical_error or other."""
     if row["correct"]:
         return "correct"
     if row["pred"] is None or (isinstance(row["pred"], float) and math.isnan(row["pred"])):
         return "no_answer"
     if _value(row["pred"]) is not None and _value(row["pred"]) == _value(row["answer"]):
-        return "format"  # e.g. 0.5 for gold 1/2: right value, not the canonical form
+        return "format"  # 0.5 for 1/2
     if row["pred"] in parse_list(row.get("typical_errors")):
         return "typical_error"
     return "other"
@@ -66,7 +58,7 @@ def add_categories(res: pd.DataFrame) -> pd.DataFrame:
 
 
 def typical_error_share(res: pd.DataFrame) -> float | None:
-    """Share of wrong predictions that equal one of the dataset's typical errors for that problem."""
+    """Share of wrong predictions that equal a listed typical error."""
     wrong = res[~res["correct"]]
     if wrong.empty:
         return None
@@ -75,7 +67,7 @@ def typical_error_share(res: pd.DataFrame) -> float | None:
 
 
 def matched_typical_error(pred, cell) -> dict | None:
-    """The dataset's typical error ({id, value, explanation}) whose value equals the prediction, if any."""
+    """The listed typical error whose value equals the prediction, if any."""
     if pred is None or (isinstance(pred, float) and math.isnan(pred)):
         return None
     try:
@@ -89,7 +81,7 @@ def matched_typical_error(pred, cell) -> dict | None:
 
 
 def top_misconceptions(res: pd.DataFrame, k: int = 5) -> pd.DataFrame:
-    """Most frequent typical errors matched by wrong predictions: id, count, skills, one explanation."""
+    """Most frequent typical errors among the wrong predictions."""
     wrong = res[~res["correct"].astype(bool)]
     rows = [(m["id"], skill, m.get("explanation", "")) for p, c, skill in
             zip(wrong["pred"], wrong["typical_errors"], wrong["skill"]) if (m := matched_typical_error(p, c))]
@@ -111,7 +103,7 @@ def summarize(res: pd.DataFrame) -> dict:
 
 
 def per_skill(res: pd.DataFrame) -> pd.DataFrame:
-    """Accuracy and row count per skill, worst first (≈14 rows per skill: noisy, use for error analysis only)."""
+    """Accuracy and row count per skill, worst first."""
     return (res.groupby("skill")["correct"].agg(acc="mean", n="count")
             .sort_values(["acc", "n"], ascending=[True, False]))
 
@@ -127,7 +119,7 @@ def error_breakdown(res: pd.DataFrame) -> pd.Series:
 
 
 def mcnemar_p(a_correct, b_correct) -> float:
-    """Exact two-sided McNemar test on paired correctness of two runs over the same rows."""
+    """Exact two-sided McNemar p-value on paired correctness."""
     only_a = sum(bool(a) and not bool(b) for a, b in zip(a_correct, b_correct))
     only_b = sum(bool(b) and not bool(a) for a, b in zip(a_correct, b_correct))
     n = only_a + only_b
@@ -138,7 +130,7 @@ def mcnemar_p(a_correct, b_correct) -> float:
 
 
 def compare_runs(a: pd.DataFrame, b: pd.DataFrame) -> dict:
-    """Paired comparison of two validation runs (joined on id): accuracies, disagreements, McNemar p-value."""
+    """Paired comparison of two validation runs joined on id."""
     both = a[["id", "correct"]].merge(b[["id", "correct"]], on="id", suffixes=("_a", "_b"))
     ca, cb = both["correct_a"].astype(bool), both["correct_b"].astype(bool)
     return {"n": int(len(both)), "acc_a": round(float(ca.mean()), 4), "acc_b": round(float(cb.mean()), 4),
@@ -146,23 +138,21 @@ def compare_runs(a: pd.DataFrame, b: pd.DataFrame) -> dict:
             "mcnemar_p": round(mcnemar_p(ca, cb), 4)}
 
 
-# ---------------- wrong answers of the tool strategies (model-written Python) ----------------
+# ---------------- tool strategy errors ----------------
 TOOL_ERROR_CATEGORIES = ("program error/timeout", "answer form", "rounding", "number construction",
                          "reasoning/setup")
 _COMMA_DECIMAL_RE = re.compile(r"(\d+),(\d+)")
 _ROUNDING_WORDS = ("округл", "заокругл")
-_ROUNDING_CODE_RE = re.compile(r"\.quantize\(|(?<![\w.])round\s*\(")  # calls, not the ROUND_HALF_UP import
+_ROUNDING_CODE_RE = re.compile(r"\.quantize\(|(?<![\w.])round\s*\(")
 
 
 def _code(raw) -> str:
-    """The program(s) in a tool output (all fenced python blocks)."""
     from tool_exec import extract_code_blocks
     return "\n".join(extract_code_blocks(raw if isinstance(raw, str) else ""))
 
 
 def number_construction_issue(code: str, statement: str) -> str | None:
-    """How the program built the problem's numbers wrongly, if visibly: Decimal from a float, a comma decimal
-    written as a tuple (17,7), or float arithmetic for a decimal statement. None if nothing is visible."""
+    """How the program visibly misread the statement's numbers, or None."""
     try:
         tree = ast.parse(code)
     except SyntaxError:
@@ -186,14 +176,7 @@ def number_construction_issue(code: str, statement: str) -> str | None:
 
 
 def tool_error_category(row) -> str:
-    """Why a tool-strategy answer is wrong (TOOL_ERROR_CATEGORIES), checked in that order; 'correct' if right.
-
-    program error/timeout: the program gave no answer (crash, timeout, unsafe code, no block) and the fallback
-    answer is wrong; answer form: right value, other written form; rounding: a rounding problem, or rounding code
-    (a quantize or round() call) in a problem that asks for none; number construction: see
-    number_construction_issue; reasoning/setup: the program ran and built its numbers plausibly, but computed the
-    wrong thing.
-    """
+    """Why a tool answer is wrong, one of TOOL_ERROR_CATEGORIES."""
     if row["correct"]:
         return "correct"
     if row.get("source") in ("fallback", "none") or row["pred"] is None:

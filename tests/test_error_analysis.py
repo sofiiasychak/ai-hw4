@@ -1,4 +1,3 @@
-"""Tests for src/error_analysis.py on a small synthetic validation table."""
 import json
 
 import pandas as pd
@@ -12,9 +11,9 @@ ERRS = json.dumps([{"id": "e1", "value": "12", "explanation": "..."}])
 
 @pytest.fixture
 def res():
-    rows = [  # id, skill, gold, pred, raw
+    rows = [
         ("a", "s1", "17.7", "17.7", "... Відповідь: 17,7"),
-        ("b", "s1", "1/2", "0.5", "... Відповідь: 0,5"),      # right value, wrong form
+        ("b", "s1", "1/2", "0.5", "... Відповідь: 0,5"),
         ("c", "s2", "10", "12", "... Відповідь: 12"),          # typical error
         ("d", "s2", "10", None, "обірваний текст"),             # no answer line
         ("e", "s2", "7", "8", "... Відповідь: 8"),             # other
@@ -71,7 +70,7 @@ def test_load_val_outputs_roundtrip(res, tmp_path):
 
 def test_matched_typical_error():
     assert matched_typical_error("12", ERRS)["id"] == "e1"
-    assert matched_typical_error("12.0", ERRS) is None      # predictions are canonical already
+    assert matched_typical_error("12.0", ERRS) is None
     assert matched_typical_error(None, ERRS) is None
     assert matched_typical_error("12", "not json") is None
 

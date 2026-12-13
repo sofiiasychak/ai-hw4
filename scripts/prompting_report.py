@@ -1,11 +1,4 @@
-"""Step 2 report from the prompting runs (CPU only): tables, error analysis, per-skill figure, error examples.
-
-    python scripts/prompting_report.py [--results-dir results] [--images-dir images]
-
-Reads the 02_prompting lines of results/results.jsonl and the per-row tables results/raw/val_<model>_<strategy>.csv.
-Writes results/prompting_table.md (with a paired Gemma vs MamayLM comparison on the shared strategies),
-results/error_examples.md and images/per_skill.png.
-"""
+"""Prompting report: tables, error analysis, per-skill figure and error examples."""
 import argparse
 import json
 import sys
@@ -27,9 +20,9 @@ NOTEBOOK = "02_prompting"
 MODEL_NAMES = {"google/gemma-3-4b-it": "Gemma", "INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0": "MamayLM"}
 BASE_ORDER = ["direct", "cot", "fewshot", "tool", "tool_cot"]
 NORMS = ["off", "statement"]
-SELECT = "statement"  # default post-processing: the best configuration is chosen with it
+SELECT = "statement"  # default post-processing
 CATEGORIES = ["no_answer", "format", "typical_error", "other"]
-# chart colors: categorical slots 1-2 of the dataviz reference palette (validated pair), text and chrome inks
+# chart colors
 CHART = {"cot": "#257de0", "best": "#f47230", "ink": "#191919", "ink2": "#666666", "grid": "#e7e7e7"}
 
 
@@ -38,21 +31,19 @@ def model_name(model_id: str) -> str:
 
 
 def load_lines(results_dir: Path, trials: bool = False) -> pd.DataFrame:
-    """02_prompting lines of results.jsonl; for a repeated (model, strategy, normalization) the latest line wins.
-    trials=True keeps the max_num_seqs trial runs (strategy cot_seqs<n>)."""
+    """02_prompting lines of results.jsonl, the latest per configuration."""
     rows = [json.loads(line) for line in (results_dir / "results.jsonl").read_text().splitlines() if line.strip()]
     df = pd.DataFrame([r for r in rows if r.get("notebook") == NOTEBOOK])
     if df.empty:
         raise SystemExit(f"no {NOTEBOOK} lines in {results_dir / 'results.jsonl'}")
     df["name"] = df["model"].map(model_name)
     if not trials:
-        df = df[~df["strategy"].str.contains("_seqs")]  # a max_num_seqs trial that was reverted (seqs_check)
+        df = df[~df["strategy"].str.contains("_seqs")]
     return df.drop_duplicates(["model", "strategy", "normalization"], keep="last")
 
 
 def baseline_per_skill(results_dir: Path, df: pd.DataFrame) -> dict[str, tuple[str, pd.Series]]:
-    """model -> (label, per-skill val accuracy of its baseline): the 01 run, or, for a model without one (Gemma),
-    the 02 `cot` strategy, which uses the same prompt and greedy decoding."""
+    """model -> (label, per-skill accuracy of its baseline)."""
     rows = [json.loads(line) for line in (results_dir / "results.jsonl").read_text().splitlines() if line.strip()]
     out = {r["model"]: ("01 baseline", pd.Series(r["per_skill"])) for r in rows if r.get("notebook") == "01_baseline"}
     cot = df[(df["strategy"] == "cot") & (df["normalization"] == "off")]
@@ -128,7 +119,7 @@ def raw_path(results_dir: Path, model: str, strategy: str) -> Path:
 
 
 def per_skill_figure(cot: pd.DataFrame, best: pd.DataFrame, title: str, path: Path) -> None:
-    """Dot plot: per-skill val accuracy of CoT and the best configuration, sorted by the best's accuracy."""
+    """Dot plot of per-skill accuracy: CoT vs the best configuration."""
     table = pd.DataFrame({"cot": per_skill(cot)["acc"], "best": per_skill(best)["acc"],
                           "n": per_skill(best)["n"]}).sort_values(["best", "cot"])
     fig, ax = plt.subplots(figsize=(6.4, 7.2), dpi=110)
@@ -152,7 +143,7 @@ def per_skill_figure(cot: pd.DataFrame, best: pd.DataFrame, title: str, path: Pa
     ax.set_title(f"Validation accuracy per skill: CoT vs {title}", fontsize=10, color=CHART["ink"], loc="left", pad=22)
     ax.text(0, -0.07, "Skill (val rows). About 14 rows per skill: differences under ~15 points are noise.",
             transform=ax.transAxes, fontsize=7.5, color=CHART["ink2"])
-    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, fontsize=8, frameon=False, labelcolor=CHART["ink2"], borderaxespad=0.2)  # above the plot: never covers a point
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, fontsize=8, frameon=False, labelcolor=CHART["ink2"], borderaxespad=0.2)
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, facecolor="white")
@@ -160,7 +151,7 @@ def per_skill_figure(cot: pd.DataFrame, best: pd.DataFrame, title: str, path: Pa
 
 
 def model_comparison(results_dir: Path, sel: pd.DataFrame, norm: str = SELECT) -> str:
-    """Paired comparison of two models on every greedy strategy both ran (same val rows): McNemar per strategy."""
+    """McNemar comparison of two models on their shared greedy strategies."""
     models = sorted(sel["model"].unique(), key=model_name)
     if len(models) != 2:
         return ""
@@ -178,7 +169,7 @@ def model_comparison(results_dir: Path, sel: pd.DataFrame, norm: str = SELECT) -
 
 
 def error_examples(res: pd.DataFrame, label: str, k: int = 5) -> str:
-    """Up to k wrong rows, one per kind: typical error, arithmetic 'other', word-problem 'other', format, no answer."""
+    """Up to k wrong rows, one per kind of error."""
     wrong = add_categories(res)
     wrong = wrong[wrong["category"] != "correct"].sort_values("id")
     arith = wrong["skill"].isin(ARITHMETIC_SKILLS)
@@ -194,7 +185,7 @@ def error_examples(res: pd.DataFrame, label: str, k: int = 5) -> str:
                 f"**Problem:** {r['statement']}", "",
                 f"**Gold:** `{r['answer']}` · **model:** `{r['pred']}`"
                 + (f" · **matches typical error** `{m['id']}`: {m.get('explanation', '')}" if m else ""), "",
-                "````text", str(r["raw"])[-900:].strip(), "````", ""]  # 4 backticks: outputs contain ```
+                "````text", str(r["raw"])[-900:].strip(), "````", ""]
     return "\n".join(out)
 
 
@@ -271,7 +262,7 @@ def main() -> None:
     (args.results_dir / "prompting_table.md").write_text("\n".join(md))
 
     greedy = sel[(sel["model"] == best_model) & ~sel["strategy"].str.startswith("sc")]
-    example_strategy = greedy.loc[greedy["val_acc"].idxmax(), "strategy"]  # SC rows keep only one sample's text
+    example_strategy = greedy.loc[greedy["val_acc"].idxmax(), "strategy"]
     examples = load_val_outputs(raw_path(args.results_dir, best_model, example_strategy), SELECT)
     (args.results_dir / "error_examples.md").write_text(
         error_examples(examples, f"{overall['name']} · {example_strategy}, the best greedy configuration"))

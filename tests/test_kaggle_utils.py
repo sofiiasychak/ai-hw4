@@ -1,4 +1,3 @@
-"""Tests for the pure parts of src/kaggle_utils.py (no Kaggle CLI calls)."""
 import json
 import shutil
 
@@ -25,7 +24,7 @@ def test_render_injects_params_after_parameters_cell():
     namespace = {}
     exec(sources[1] + "\n" + sources[2], namespace)
     assert namespace["KERNEL"] == "k1" and namespace["MODEL_ID"] == "org/model" and namespace["MAX_TOKENS"] == 512
-    assert len(nb["cells"]) == 3  # input notebook is not modified
+    assert len(nb["cells"]) == 3
 
 
 def test_render_replaces_previous_injection():
@@ -48,7 +47,7 @@ def test_every_kernel_stages_to_a_pushable_folder(kernel):
         notebook = json.loads((stage / meta["code_file"]).read_text(encoding="utf-8"))
     finally:
         shutil.rmtree(stage)
-    assert meta["id"].endswith("/" + meta["title"])  # title must slugify to the id
+    assert meta["id"].endswith("/" + meta["title"])
     assert meta["enable_gpu"] and meta["enable_internet"] and meta["is_private"]
     assert meta["machine_shape"] == "NvidiaTeslaT4"
     assert "ukrainian-school-math-slm-hw4-ucu-ai-2026" in meta["competition_sources"]
@@ -73,10 +72,10 @@ def test_append_new_lines_skips_evaluations_already_logged(tmp_path):
     dst, src = tmp_path / "results.jsonl", tmp_path / "new.jsonl"
     dst.write_text(_line(val_acc=0.84) + "\n")
     src.write_text("\n".join([
-        _line(val_acc=0.84, notes="same evaluation, other fields"),  # duplicate: same kernel, strategy, norm, time
-        _line(normalization="statement"),                             # the same run, other normalization: new
-        _line(time="2026-12-11 14:00"),                               # a later run: new
-        _line(time="2026-12-11 14:00"),                               # repeated inside src: once
+        _line(val_acc=0.84, notes="same evaluation, other fields"),  # duplicate
+        _line(normalization="statement"),                             # other normalization
+        _line(time="2026-12-11 14:00"),                               # later run
+        _line(time="2026-12-11 14:00"),                               # repeated
     ]) + "\n")
     assert append_new_lines(src, dst) == 2
     assert append_new_lines(src, dst) == 0

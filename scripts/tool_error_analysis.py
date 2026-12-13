@@ -1,10 +1,4 @@
-"""Why the tool strategies lose to CoT (CPU only): wrong tool / tool_cot answers by cause, per-skill accuracy, examples.
-
-    python scripts/tool_error_analysis.py [--model MamayLM-Gemma-3-4B-IT-v1.0] [--results-dir results]
-
-Reads results/raw/val_<model>_{cot,tool,tool_cot}.csv (statement normalization, the default post-processing) and the
-01 baseline line of results/results.jsonl; writes results/tool_error_analysis.md.
-"""
+"""Error analysis of the tool strategies against CoT."""
 import argparse
 import json
 import sys
@@ -41,7 +35,7 @@ def exec_error_kind(error) -> str:
         return "unsafe code (sandbox)"
     if error in ("no code block", "no answer printed"):
         return error
-    return error.split(":")[0]  # exception type: SyntaxError, NameError, TypeError, ...
+    return error.split(":")[0]
 
 
 def baseline_worst(results_dir: Path, model: str, k: int = 5) -> list[str]:
@@ -51,7 +45,7 @@ def baseline_worst(results_dir: Path, model: str, k: int = 5) -> list[str]:
 
 
 def example(res_cot: pd.DataFrame, res_tool: pd.DataFrame, strategy: str, category: str) -> list[str] | None:
-    """One val row that CoT solved and `strategy` got wrong for `category`, as markdown."""
+    """One val row that CoT solved and `strategy` got wrong."""
     both = res_tool.merge(res_cot[["id", "pred", "correct"]], on="id", suffixes=("", "_cot"))
     hits = both[(both["category"] == category) & both["correct_cot"]]
     if hits.empty:

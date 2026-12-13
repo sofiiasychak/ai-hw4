@@ -1,8 +1,4 @@
-"""Create the fixed validation split results/val_ids.json (run once; every experiment reuses the file).
-
-400 train rows, stratified by skill, seed 42. Usage (from the repo root):
-    python scripts/make_val_split.py [--train data/train.csv] [--out results/val_ids.json]
-"""
+"""Create the fixed validation split results/val_ids.json (run once)."""
 import argparse
 import json
 from pathlib import Path

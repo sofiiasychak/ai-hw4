@@ -1,12 +1,4 @@
-"""Teacher data (Step 3): Qwen3 prompts, verification of its solutions, selection of SFT examples, statistics.
-
-Shared by colab/03_teacher_colab.ipynb (generation on a Colab T4) and scripts/teacher_report.py (local re-check),
-so both apply the same checks. Qwen3 only writes training data; it never answers test problems.
-
-The teacher gets exactly the student's tool_cot prompt (prompting.TOOL_COT_UK_V1 with the statement's answer form),
-so the student learns its own inference format. Pass 2 (problems with no verified pass-1 sample) appends the train
-row's hints to the teacher's copy of the prompt only; the SFT example keeps the plain prompt.
-"""
+"""Teacher data: Qwen3 prompts, solution checks, SFT selection and statistics."""
 from __future__ import annotations
 
 import ast
@@ -25,7 +17,7 @@ from tool_exec import extract_code_blocks, run_code
 PROMPT_ID = "tool_cot_uk_v1"
 MAX_SOLUTION_TOKENS = 700
 HINTS_HEADER = "Підказки (лише для тебе, не згадуй їх у розв'язанні):"
-# every check a kept solution must pass, in the order rejections are attributed (first failure = main reason)
+# rejection order
 CHECKS = ("format", "reasoning", "exec", "answer", "answer_line", "steps", "language", "length", "no_round",
           "no_needless_rounding", "from_statement", "no_hint_mention")
 
@@ -47,7 +39,7 @@ def student_messages(statement: str) -> list[dict]:
 
 
 def json_list(cell) -> list:
-    """A JSON list cell of train.csv (steps, hints); [] when empty or missing."""
+    """A JSON list cell of train.csv; [] when empty."""
     if isinstance(cell, (list, tuple)):
         return list(cell)
     if not isinstance(cell, str) or not cell.strip():
@@ -57,7 +49,7 @@ def json_list(cell) -> list:
 
 
 def teacher_messages(statement: str, hints=None) -> list[dict]:
-    """The student's prompt, plus the row's hints (pass 2) in the teacher's copy only."""
+    """The student's prompt, plus the row's hints in pass 2."""
     messages = student_messages(statement)
     hints = [str(h).strip() for h in json_list(hints) if str(h).strip()]
     if hints:
@@ -66,8 +58,7 @@ def teacher_messages(statement: str, hints=None) -> list[dict]:
 
 
 def clean_output(text: str) -> str:
-    """Drop an (empty) <think> block that Qwen3 may emit with thinking disabled, markdown bold around the answer
-    line (**Відповідь:** 600 -> Відповідь: 600) and outer whitespace. Formatting only: no value is changed."""
+    """Drop the <think> block and bold markup; values stay unchanged."""
     text = THINK_RE.sub("", text or "").strip()
     return BOLD_ANSWER_RE.sub(lambda m: f"Відповідь: {m.group(1).strip()}", text)
 
@@ -81,7 +72,6 @@ def _value(text) -> Fraction | None:
 
 
 def _prose(text: str) -> str:
-    """The solution without its code blocks (fenced blocks, closed or not)."""
     return re.sub(r"```.*?(```|$)", " ", text, flags=re.DOTALL)
 
 
@@ -95,7 +85,7 @@ def is_ukrainian(text: str) -> bool:
 
 
 def steps_present(steps, text: str, values=()) -> bool:
-    """Every intermediate value of the train row (`steps`) appears in the prose or among the program's values."""
+    """True if every `steps` value appears in the text or program."""
     wanted = [v for v in (_value(str(s)) for s in json_list(steps)) if v is not None]
     if not wanted:
         return True
@@ -104,7 +94,7 @@ def steps_present(steps, text: str, values=()) -> bool:
 
 
 def statement_numbers(statement: str) -> set[str]:
-    """Canonical values of the numbers written in a statement (comma decimals, space-grouped thousands)."""
+    """Canonical values of the numbers written in a statement."""
     out = set()
     for match in STATEMENT_NUM_RE.findall(statement):
         for text in {match, re.sub(r"[ \u00a0]", "", match)}:
@@ -115,7 +105,6 @@ def statement_numbers(statement: str) -> set[str]:
 
 
 def _literals(node: ast.AST) -> set[str]:
-    """Canonical values of a numeric literal: 17.7, Decimal("17.7"), Fraction("18/27") -> {18, 27, 2/3}."""
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         return {normalize(str(node.value))} - {None}
     if isinstance(node, ast.Constant) and isinstance(node.value, str) and \
@@ -125,13 +114,7 @@ def _literals(node: ast.AST) -> set[str]:
 
 
 def answer_from_statement(code: str, statement: str) -> bool | None:
-    """Does the program's answer depend on a number of the statement? None if the code does not parse.
-
-    Dataflow over the program in source order: a name depends on the statement if its value uses a statement number
-    or a dependent name, or if it is assigned inside a loop or condition that does (loop targets included). The
-    answer is the last value assigned to `answer`, else the last print(). False means the result is a hand-written
-    literal, e.g. `answer = Decimal("107")` after the arithmetic was done in comments.
-    """
+    """True if the program computes its answer from the statement's numbers."""
     try:
         tree = ast.parse(code)
     except SyntaxError:
@@ -180,7 +163,7 @@ def answer_from_statement(code: str, statement: str) -> bool | None:
 
 def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOLUTION_TOKENS,
            statement: str | None = None) -> dict:
-    """Run every check on one teacher solution: {"ok", "reasons" (failed checks, CHECKS order), answers, error}."""
+    """Run every check on one teacher solution."""
     text = clean_output(text)
     blocks = extract_code_blocks(text)
     lines = [line for line in text.splitlines() if line.strip()]
@@ -207,12 +190,9 @@ def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOL
         failed.add("length")
     if any(ROUND_CALL_RE.search(b) for b in blocks):
         failed.add("no_round")
-    # the prompt's rounding example is copied into problems that ask for no rounding (02 error analysis: 220 of 384
-    # MamayLM tool programs); a right answer can still teach the habit, so such solutions are not kept
     if statement is not None and not any(w in statement.lower() for w in ROUNDING_WORDS) \
             and any(QUANTIZE_RE.search(b) for b in blocks):
         failed.add("no_needless_rounding")
-    # the answer must be computed from the statement's numbers, not typed in (applied in the local re-check)
     if statement is not None and len(blocks) == 1 and answer_from_statement(blocks[0], statement) is False:
         failed.add("from_statement")
     if "підказ" in text.lower():
@@ -224,7 +204,7 @@ def verify(text: str, gold: str, steps, n_tokens: int, max_tokens: int = MAX_SOL
 
 
 def verify_many(items: list[dict], workers: int = 4) -> list[dict]:
-    """verify() for dicts with text, gold, steps, n_tokens (programs run in parallel processes)."""
+    """verify() for many items, in parallel."""
     def one(item):
         return verify(item["text"], item["gold"], item["steps"], item["n_tokens"], statement=item.get("statement"))
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -232,7 +212,7 @@ def verify_many(items: list[dict], workers: int = 4) -> list[dict]:
 
 
 def read_jsonl(path) -> pd.DataFrame:
-    """Records of a JSONL file; a truncated last line (a disconnect while writing) is skipped."""
+    """Records of a JSONL file; a truncated last line is skipped."""
     rows = []
     try:
         with open(path, encoding="utf-8") as f:
@@ -246,17 +226,11 @@ def read_jsonl(path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-SFT_FALLBACK = ("steps",)  # checks a fallback sample may fail (user decision 2026-12-11, see select_sft)
+SFT_FALLBACK = ("steps",)  # tolerated failures
 
 
 def select_sft(raw: pd.DataFrame, rows: pd.DataFrame, keep: int = 2, fallback: tuple[str, ...] = ()) -> pd.DataFrame:
-    """Up to `keep` distinct verified solutions per problem, in (pass, sample) order.
-
-    raw: teacher_raw records (id, pass, sample, text, ok, reasons); rows: the train part (id, skill, statement, answer).
-    fallback: for problems with no verified sample, also take samples whose only failed checks are in `fallback`
-    (source suffix "_nosteps" for ("steps",)). The `steps` of arithmetic skills are column-arithmetic digits that a
-    correct program never prints, so without it those skills get almost no examples.
-    """
+    """Up to `keep` distinct verified solutions per problem, with optional fallback."""
     cols = ["id", "skill", "statement", "solution", "answer", "source"]
     strict = _pick(raw[raw["ok"].astype(bool)], rows, keep, "")
     if not fallback or raw.empty:
@@ -268,7 +242,6 @@ def select_sft(raw: pd.DataFrame, rows: pd.DataFrame, keep: int = 2, fallback: t
 
 
 def _pick(raw: pd.DataFrame, rows: pd.DataFrame, keep: int, suffix: str) -> pd.DataFrame:
-    """Up to `keep` distinct texts per problem of `raw`, in (pass, sample) order."""
     cols = ["id", "skill", "statement", "solution", "answer", "source"]
     info = rows.set_index("id")
     out = []

@@ -1,9 +1,3 @@
-"""End-to-end check of the CPU side of the pipeline on a few real train rows with fake model outputs.
-
-Fake outputs are test fixtures only (they echo the gold answer or a listed typical error; nothing is solved):
-answer extraction (CoT text with Ukrainian comma decimals), sandboxed code execution, majority voting,
-scoring and error analysis. Only non-validation rows are used. Skipped when data/ is not downloaded.
-"""
 import json
 from pathlib import Path
 
@@ -25,7 +19,6 @@ def rows():
     train = pd.read_csv(TRAIN_CSV, dtype={"id": str, "answer": str})
     val_ids = set(json.loads(VAL_IDS.read_text()))
     non_val = train[~train["id"].isin(val_ids)]
-    # one decimal, one fraction and integer answers, all with at least one typical error
     picks = [non_val[non_val["answer"].str.contains(r"\.")].iloc[0], non_val[non_val["answer"].str.contains("/")].iloc[0],
              *[r for _, r in non_val[~non_val["answer"].str.contains(r"[./]")].head(3).iterrows()]]
     df = pd.DataFrame(picks).reset_index(drop=True)
@@ -59,5 +52,5 @@ def test_typical_errors_are_recognised(rows):
     res = rows.assign(raw=[_cot(w) for w in wrong], pred=[extract_answer(_cot(w)) for w in wrong])
     res["correct"] = [is_correct(p, g) for p, g in zip(res["pred"], res["answer"])]
     cats = add_categories(res)["category"]
-    assert set(cats) <= {"typical_error", "format"}  # a typical error can equal the gold value in another form
+    assert set(cats) <= {"typical_error", "format"}
     assert summarize(res)["typical_error_share"] == 1.0

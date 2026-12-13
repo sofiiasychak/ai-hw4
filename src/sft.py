@@ -1,9 +1,4 @@
-"""SFT data (Step 4): verified teacher solutions -> chat examples in the student's tool_cot format.
-
-Shared by notebooks/04_sft.ipynb (the Unsloth/TRL training itself stays in the notebook). Only verified teacher
-solutions are used (train part only, never val rows); problems without one are left out: we never write solutions.
-The user turn is exactly the inference prompt (teacher.student_messages), so the student learns its own format.
-"""
+"""SFT data: verified teacher solutions as tool_cot chat examples."""
 from __future__ import annotations
 
 import random
@@ -28,8 +23,7 @@ def load_sft_examples(path, train_part: pd.DataFrame, val_ids) -> pd.DataFrame:
 
 
 def holdout_split(df: pd.DataFrame, frac: float = 0.05, seed: int = 42) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(train, holdout): whole problems are held out (both solutions of a problem stay together) until the holdout
-    has at least `frac` of the examples. The holdout is for the loss curve only."""
+    """(train, holdout) split that keeps whole problems together."""
     ids = sorted(df["id"].unique())
     random.Random(seed).shuffle(ids)
     target, held, n = frac * len(df), set(), 0

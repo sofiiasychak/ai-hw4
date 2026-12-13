@@ -1,12 +1,4 @@
-"""SFT report (CPU only): the SFT model's val accuracy against the best prompting configurations, paired.
-
-    python scripts/sft_report.py [--run sft_A_teacher] [--results-dir results]
-    python scripts/sft_report.py --ablation sft_B_teacher_verified   # SFT B vs SFT A vs MamayLM -> sft_ablation.md
-
-Reads the per-row val tables in results/raw/ (statement normalization, the default post-processing) and writes
-results/sft_table.md: accuracy, McNemar tests of the SFT model against the references, and per-skill accuracy on the
-five arithmetic skills that the strict teacher check left without examples (filled by the steps-only fallback).
-"""
+"""SFT report: validation accuracy against prompting, with McNemar tests."""
 import argparse
 import sys
 from pathlib import Path
@@ -25,7 +17,7 @@ PUBLISHED = {"sft_A_teacher": "https://huggingface.co/ssychak/mamaylm-4b-ukr-mat
 
 
 def references(raw: Path) -> dict[str, Path]:
-    """Label -> val table of the prompting runs the SFT model is compared with."""
+    """Label -> val table of the prompting runs to compare with."""
     return {"MamayLM cot SC n=8": raw / f"val_{MAMAY}_sc8_cot.csv",
             "Gemma tool_cot greedy": raw / f"val_{GEMMA}_tool_cot.csv",
             "MamayLM tool_cot greedy (before SFT)": raw / f"val_{MAMAY}_tool_cot.csv",
@@ -43,12 +35,12 @@ def pct(x: float) -> str:
 
 
 def p_str(p: float) -> str:
-    """McNemar p for a table: 4 decimals, '<0.0001' below that (not a rounded 0.0)."""
+    """McNemar p with 4 decimals, '<0.0001' below that."""
     return "<0.0001" if p < 1e-4 else f"{p:.4f}"
 
 
 def ablation(raw: Path, run_a: str, run_b: str) -> str:
-    """results/sft_ablation.md: SFT B (no steps-only fallback) vs SFT A vs MamayLM before SFT, all tool_cot greedy."""
+    """Markdown of SFT B vs SFT A vs MamayLM, tool_cot greedy."""
     runs = {"SFT B (verified only)": load_val_outputs(raw / f"val_{MAMAY}__{run_b}_tool_cot.csv", NORM),
             "SFT A (verified + fallback)": load_val_outputs(raw / f"val_{MAMAY}__{run_a}_tool_cot.csv", NORM),
             "MamayLM (before SFT)": load_val_outputs(raw / f"val_{MAMAY}_tool_cot.csv", NORM)}

@@ -1,11 +1,4 @@
-"""SFT B data (ablation): SFT A's training file without the steps-only fallback examples.
-
-    python scripts/make_sft_ablation.py [--commit e082412]
-
-SFT A (kernel hw4-04-sft-mamay) trained on train_data/teacher_sft.jsonl as committed in `--commit` (2003 examples:
-1449 teacher-verified + 554 `*_nosteps`). SFT B keeps exactly the verified rows of that file, so the two runs differ
-only by the fallback examples. Writes train_data/teacher_sft_B.jsonl (shipped in the hw4-src dataset).
-"""
+"""SFT B data: SFT A's file without the steps-only fallback examples."""
 import argparse
 import io
 import subprocess
@@ -14,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-SFT_A_COMMIT = "e082412"  # "Teacher data (Qwen3-4B on Colab): 2003 SFT examples ..." = the file SFT A trained on
+SFT_A_COMMIT = "e082412"  # SFT A data
 
 
 def main() -> None:

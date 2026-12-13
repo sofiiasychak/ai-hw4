@@ -1,13 +1,4 @@
-"""Answer-form normalization: write the model's value in the form a skill uses (normalization, not solving).
-
-The value always comes from the model; only its written form may change, and only exactly:
-a terminating fraction becomes a decimal (1/4 -> 0.25) in decimal skills, a decimal becomes a fraction in lowest
-terms (0.25 -> 1/4) in fraction skills; integers and non-terminating fractions are never touched.
-
-Which skills are "decimal" or "fraction" skills is decided from TRAIN answers only (never validation rows):
-a skill gets a rule when at least `threshold` of its train answers have that form. Rules can also be keyed by the
-statement's own number notation (statement_form: comma decimals, a/b fractions or integers only) instead of the skill.
-"""
+"""Answer-form normalization: rewrite the model's value in its skill's form."""
 from __future__ import annotations
 
 import re
@@ -20,18 +11,18 @@ from answer_utils import is_correct, normalize
 from error_analysis import categorize
 
 FORMS = ("integer", "decimal", "fraction")
-DECIMAL_RE = re.compile(r"\d,\d")     # 17,7 (statements write decimals with a comma)
+DECIMAL_RE = re.compile(r"\d,\d")     # 17,7
 FRACTION_RE = re.compile(r"\d\s*/\s*\d")
 
 
 def statement_form(statement: str) -> str:
-    """Number notation of a problem statement: 'decimal' (comma decimals), 'fraction' (a/b) or 'integer'."""
+    """Number notation of a statement: 'decimal', 'fraction' or 'integer'."""
     s = str(statement)
     return "decimal" if DECIMAL_RE.search(s) else "fraction" if FRACTION_RE.search(s) else "integer"
 
 
 def answer_form(answer) -> str | None:
-    """'integer', 'decimal' or 'fraction' of a canonical answer; None if there is no number."""
+    """'integer', 'decimal' or 'fraction' of a canonical answer, else None."""
     a = normalize(answer)
     if a is None:
         return None
@@ -39,10 +30,7 @@ def answer_form(answer) -> str | None:
 
 
 def form_shares(train: pd.DataFrame, ignore_integers: bool = False, key: str = "skill") -> pd.DataFrame:
-    """Per value of `key` (skill by default): share of train answers in each form and n.
-
-    With ignore_integers the shares are over non-integer answers only (integers look the same in every form).
-    """
+    """Share of train answers in each form, per value of `key`."""
     forms = train["answer"].map(answer_form)
     if ignore_integers:
         train, forms = train[forms != "integer"], forms[forms != "integer"]
@@ -53,7 +41,7 @@ def form_shares(train: pd.DataFrame, ignore_integers: bool = False, key: str = "
 
 def form_rules(train: pd.DataFrame, threshold: float = 0.95, ignore_integers: bool = False,
                key: str = "skill") -> dict[str, str]:
-    """key value -> 'decimal' or 'fraction' when at least `threshold` of its train answers have that form."""
+    """Key value -> form that at least `threshold` of its answers have."""
     shares = form_shares(train, ignore_integers, key)
     rules = {}
     for value, row in shares.iterrows():
@@ -71,7 +59,7 @@ def _terminates(denominator: int) -> bool:
 
 
 def to_form(answer, form: str | None):
-    """Rewrite a canonical answer in `form` when that is exact; otherwise return it unchanged."""
+    """Rewrite a canonical answer in `form` when that is exact."""
     a = normalize(answer)
     if a is None or form not in ("decimal", "fraction"):
         return answer
@@ -90,12 +78,12 @@ def to_form(answer, form: str | None):
 
 
 def apply_form_rules(preds, keys, rules: dict[str, str]) -> list:
-    """Predictions rewritten in the form of their key (skill or statement form); keys without a rule: unchanged."""
+    """Predictions rewritten in the form of their key."""
     return [to_form(p, rules.get(k)) if p is not None else None for p, k in zip(preds, keys)]
 
 
 def evaluate_form_rules(res: pd.DataFrame, rules: dict[str, str], key: str = "skill") -> dict:
-    """Validation accuracy without/with the rules, and how many 'format' errors they fix or correct answers break."""
+    """Validation accuracy with and without the rules."""
     new_pred = apply_form_rules(res["pred"], res[key], rules)
     new_correct = [is_correct(p, g) for p, g in zip(new_pred, res["answer"])]
     before = res.apply(categorize, axis=1)

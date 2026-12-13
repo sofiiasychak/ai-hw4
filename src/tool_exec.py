@@ -1,17 +1,4 @@
-"""Sandboxed execution of model-written Python (program-of-thought / tool use).
-
-The model writes the program; this module only runs it and reads the number it produced. Layers:
-  1. static check (ast): imports only from math / fractions / decimal; no dunder or frame attributes; no
-     eval/exec/open/getattr-style builtins;
-  2. a separate `python -I -S` process with an empty environment and an empty temporary working directory,
-     killed after `timeout` seconds (5 s by default);
-  3. inside it: whitelisted builtins, copies of math/fractions/decimal without their internal submodules,
-     CPU/memory/file-size limits, and an audit hook that blocks every file open, socket, subprocess, os.* call
-     and new import. So no network and no file access, even if the static check were bypassed.
-
-The answer is the value of a variable named `answer` (or `result`) if the program defines one, otherwise the last
-non-empty line it printed; it is normalized with answer_utils.normalize.
-"""
+"""Sandboxed execution of model-written Python."""
 from __future__ import annotations
 
 import ast
@@ -31,10 +18,10 @@ TIMEOUT_S = 5.0
 MAX_CODE_CHARS = 20_000
 MAX_OUTPUT_CHARS = 10_000
 
-# Builtins that can reach outside the sandbox or around the checks (only whitelisted builtins exist at run time).
+# unsafe builtins
 FORBIDDEN_NAMES = {"eval", "exec", "compile", "open", "input", "globals", "locals", "vars", "getattr", "setattr",
                    "delattr", "breakpoint", "help", "exit", "quit", "memoryview", "type", "object", "super"}
-# Attributes that lead from ordinary objects to frames, globals or code objects.
+# unsafe attributes
 FORBIDDEN_ATTRS = {"gi_frame", "gi_code", "cr_frame", "cr_code", "ag_frame", "ag_code", "f_back", "f_globals",
                    "f_locals", "f_builtins", "f_code", "tb_frame", "tb_next", "co_code", "func_globals", "mro"}
 
@@ -49,23 +36,23 @@ class UnsafeCodeError(ValueError):
 
 @dataclass
 class ExecResult:
-    ok: bool                # ran to the end without an exception
-    answer: str | None      # canonical answer (normalize) or None
+    ok: bool
+    answer: str | None
     stdout: str
     error: str | None = None
     code: str = ""
-    values: tuple = ()      # numbers held by the program's variables at the end (checked against train `steps`)
+    values: tuple = ()
 
 
-# ---------------- extracting the program from a model output ----------------
+# ---------------- code extraction ----------------
 def extract_code_blocks(text: str) -> list[str]:
-    """Contents of closed ```python / ```py / ``` fenced blocks, in order (unclosed or other-language blocks skipped)."""
+    """Contents of the closed Python code blocks, in order."""
     return [block.strip("\n") for block in CODE_BLOCK_RE.findall(text or "") if block.strip()]
 
 
 # ---------------- static check ----------------
 def check_code(code: str) -> None:
-    """Raise SyntaxError or UnsafeCodeError if the program may not run in the sandbox."""
+    """Raise SyntaxError or UnsafeCodeError if the program is not allowed."""
     if len(code) > MAX_CODE_CHARS:
         raise UnsafeCodeError(f"program longer than {MAX_CODE_CHARS} characters")
     for node in ast.walk(ast.parse(code)):
@@ -86,7 +73,7 @@ def check_code(code: str) -> None:
             raise UnsafeCodeError("class definitions are not allowed")
 
 
-# ---------------- the program that runs in the child process ----------------
+# ---------------- child process ----------------
 _RUNNER = r'''
 import builtins, decimal, fractions, json, math, sys, types
 try:
@@ -178,8 +165,6 @@ def _runner_source(timeout_s: float) -> str:
 
 
 def _plain_numbers(text: str) -> str:
-    """Printed numbers in plain notation: 4.6E+3 -> 4600 (Decimal.quantize), and binary float noise cut:
-    17.700000000000003 -> 17.700000000 (noise from the program, not from the model's reasoning)."""
     text = SCI_RE.sub(lambda m: format(Decimal(m.group()), "f"), text)
     return LONG_FLOAT_RE.sub(lambda m: f"{float(m.group()):.9f}", text)
 
@@ -219,7 +204,7 @@ def run_code(code: str, timeout_s: float = TIMEOUT_S) -> ExecResult:
 
 
 def execute_model_code(text: str, timeout_s: float = TIMEOUT_S) -> ExecResult:
-    """Run the program in a model output: all code blocks together, falling back to the last block alone."""
+    """Run all code blocks of an output, else the last one."""
     blocks = extract_code_blocks(text)
     if not blocks:
         return ExecResult(False, None, "", "no code block")

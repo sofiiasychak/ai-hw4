@@ -1,4 +1,4 @@
-"""Competition data, the fixed validation split and submission files (shared by the notebooks)."""
+"""Competition data, the fixed validation split and submission files."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ VAL_SIZE = 400
 
 
 def load_data(data_dir) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """train, test, sample_submission with ids and answers as strings (ids like "008297" keep their zeros)."""
+    """train, test and sample_submission with ids and answers as strings."""
     data_dir = Path(data_dir)
     train = pd.read_csv(data_dir / "train.csv", dtype={"id": str, "answer": str})
     test = pd.read_csv(data_dir / "test.csv", dtype={"id": str})
@@ -19,8 +19,7 @@ def load_data(data_dir) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
 
 def split_val(train: pd.DataFrame, val_ids_path, expected: int = VAL_SIZE) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(train part, val) by the committed results/val_ids.json. Val rows are never used for few-shot examples,
-    teacher data or training."""
+    """(train part, val) by the committed results/val_ids.json."""
     val_ids = set(json.loads(Path(val_ids_path).read_text()))
     is_val = train["id"].isin(val_ids)
     if is_val.sum() != expected:
@@ -41,9 +40,7 @@ def make_submission(sample_sub: pd.DataFrame, ids, answers) -> tuple[pd.DataFram
 
 
 def check_submission(sub: pd.DataFrame, sample_sub: pd.DataFrame) -> dict:
-    """Checks before a submission file is written (AssertionError otherwise): columns id,answer; one row per sample
-    id, unique, in sample_submission order; every answer canonical (answer_utils.normalize leaves it unchanged:
-    1220, 17.7, 9/10)."""
+    """Assert columns, row order, unique ids and canonical answers."""
     from answer_utils import normalize
 
     assert list(sub.columns) == ["id", "answer"], f"columns {list(sub.columns)}"

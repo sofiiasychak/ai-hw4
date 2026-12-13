@@ -81,7 +81,7 @@ def test_find_local_model(tmp_path):
     model_dir = tmp_path / "gemma-3" / "transformers" / "gemma-3-4b-it" / "1"
     model_dir.mkdir(parents=True)
     (model_dir / "config.json").write_text("{}")
-    assert find_local_model("google/gemma-3-4b-it", tmp_path) is None     # no tokenizer: not a model folder
+    assert find_local_model("google/gemma-3-4b-it", tmp_path) is None
     (model_dir / "tokenizer_config.json").write_text("{}")
     assert find_local_model("google/gemma-3-4b-it", tmp_path) == model_dir
     assert find_local_model("INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0", tmp_path) is None
@@ -97,7 +97,7 @@ def test_shutdown_stops_the_engine_core():
     llm = types.SimpleNamespace(llm_engine=types.SimpleNamespace(
         engine_core=types.SimpleNamespace(shutdown=lambda: stopped.append(True))))
     shutdown(llm)
-    shutdown(object())  # an engine without engine_core: nothing to stop
+    shutdown(object())
     assert stopped == [True]
 
 

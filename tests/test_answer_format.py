@@ -1,4 +1,3 @@
-"""Tests for src/answer_format.py: exact form rewriting and skill rules fitted on train answers."""
 import json
 from pathlib import Path
 
@@ -24,14 +23,14 @@ def test_answer_form(answer, form):
         ("1/4", "decimal", "0.25"),
         ("177/10", "decimal", "17.7"),
         ("-3/8", "decimal", "-0.375"),
-        ("1/3", "decimal", "1/3"),        # non-terminating: stays a fraction
+        ("1/3", "decimal", "1/3"),        # non-terminating
         ("0.25", "decimal", "0.25"),
         ("0.25", "fraction", "1/4"),
         ("2.5", "fraction", "5/2"),
         ("3/4", "fraction", "3/4"),
         ("12", "decimal", "12"),          # integers never change
         ("12", "fraction", "12"),
-        ("1/4", None, "1/4"),             # no rule for the skill
+        ("1/4", None, "1/4"),             # no rule
         (None, "decimal", None),
     ],
 )
@@ -45,7 +44,7 @@ def _train(rows):
 
 def test_form_rules_threshold_and_integers():
     train = _train([("D", "1.5")] * 19 + [("D", "2")] + [("F", "1/2")] * 6 + [("F", "3")] * 4 + [("I", "5")] * 5)
-    assert form_rules(train) == {"D": "decimal"}                       # D: 95% decimal; F: 60% fraction
+    assert form_rules(train) == {"D": "decimal"}
     assert form_rules(train, ignore_integers=True) == {"D": "decimal", "F": "fraction"}
     shares = form_shares(train)
     assert shares.loc["D", "decimal"] == 0.95 and shares.loc["F", "n"] == 10
@@ -67,9 +66,9 @@ def test_apply_and_evaluate_rules():
 @pytest.mark.parametrize("ignore_integers", [False, True])
 def test_rules_from_train_never_change_a_train_gold_answer(ignore_integers):
     train = pd.read_csv(TRAIN_CSV, dtype={"id": str, "answer": str})
-    train = train[~train["id"].isin(set(json.loads(VAL_IDS.read_text())))]  # fitted on non-val rows only
+    train = train[~train["id"].isin(set(json.loads(VAL_IDS.read_text())))]
     rules = form_rules(train, ignore_integers=ignore_integers)
-    assert rules  # at least one decimal skill
+    assert rules
     rewritten = apply_form_rules(train["answer"], train["skill"], rules)
     assert (pd.Series(rewritten, index=train.index) == train["answer"]).all()
 
@@ -79,7 +78,7 @@ def test_rules_from_train_never_change_a_train_gold_answer(ignore_integers):
     ("Запиши неправильний дріб 25/2 мішаним числом.", "fraction"),
     ("Скороти дріб 18 / 24.", "fraction"),
     ("Обчисли: 926 : 1000", "integer"),
-    ("Знайди середнє арифметичне чисел 16, 18, 23, 21 і 7.", "integer"),  # list commas have a space
+    ("Знайди середнє арифметичне чисел 16, 18, 23, 21 і 7.", "integer"),
 ])
 def test_statement_form(statement, form):
     assert statement_form(statement) == form

@@ -1,12 +1,4 @@
-"""Re-verify the Colab teacher outputs locally and write the stats and the SFT file (CPU only).
-
-    python scripts/teacher_report.py [--data-dir data] [--results-dir results] [--train-data-dir train_data]
-
-Reads data/teacher_raw.jsonl and data/teacher_sft.jsonl (and data/teacher_log.json if present), re-runs every check
-of teacher.verify with gold answers and steps from data/train.csv (not from the Colab file), compares the flags and
-the selected solutions with Colab's, then writes results/teacher_stats.md and train_data/teacher_sft.jsonl (the
-locally re-derived selection). Fails if any teacher row is a validation row.
-"""
+"""Re-verify the teacher outputs; write the stats and SFT file."""
 import argparse
 import json
 import sys
@@ -21,7 +13,7 @@ from teacher import SFT_FALLBACK, read_jsonl, select_sft, stats_markdown, verify
 
 
 def reverify(raw: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
-    """raw with every check re-run locally; Colab's flags kept as colab_ok / colab_reasons."""
+    """raw with every check re-run locally, Colab's flags kept."""
     info = rows.set_index("id")
     items = [{"text": r["text"], "gold": info.at[r["id"], "answer"], "steps": info.at[r["id"], "steps"],
               "n_tokens": r["n_tokens"], "statement": info.at[r["id"], "statement"]} for r in raw.to_dict("records")]
@@ -32,7 +24,7 @@ def reverify(raw: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def check_only(raw: pd.DataFrame, rows: pd.DataFrame, val: pd.DataFrame) -> None:
-    """Coverage and verified rates of a partial teacher_raw.jsonl (Colab flags and local re-check)."""
+    """Coverage and verified rates of a partial teacher_raw.jsonl."""
     assert not set(raw["id"]) & set(val["id"]), "validation rows in teacher_raw.jsonl"
     checked = reverify(raw, rows)
     print(f"problems {raw['id'].nunique()} of {len(rows)} train-part rows | samples {len(raw)} | "
@@ -73,7 +65,7 @@ def main() -> None:
     mismatch = checked[checked["ok"] != checked["colab_ok"].astype(bool)]
     sft = select_sft(checked, rows, fallback=SFT_FALLBACK)
     key = ["id", "solution"]
-    strict = sft[~sft["source"].str.endswith("_nosteps")]  # Colab selected verified samples only
+    strict = sft[~sft["source"].str.endswith("_nosteps")]  # verified only
     same_sft = (len(strict) == len(colab_sft)
                 and strict[key].sort_values(key).reset_index(drop=True).equals(
                     colab_sft[key].sort_values(key).reset_index(drop=True)))

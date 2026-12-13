@@ -1,10 +1,4 @@
-"""Answer extraction, normalization to the canonical competition format, and scoring.
-
-Canonical format (from the competition page):
-  * integer without separators:          1220
-  * decimal with a dot, no trailing zeros: 17.7, 3.5
-  * fraction a/b in lowest terms:          9/10
-"""
+"""Answer extraction, canonical normalization, scoring and majority vote."""
 from __future__ import annotations
 
 import json
@@ -15,7 +9,7 @@ from fractions import Fraction
 
 ANSWER_RE = re.compile(r"Відповідь\s*[:：]\s*(.+)", re.IGNORECASE)
 
-# a number: optional sign, digits, optional decimal part (dot or comma)
+# signed number
 _NUM = r"-?\d+(?:[.,]\d+)?"
 MIXED_RE = re.compile(rf"(-?\d+)\s+(\d+)\s*/\s*(\d+)")          # 2 1/3
 FRAC_RE = re.compile(rf"({_NUM})\s*/\s*({_NUM})")                # 7/9, 1,5/3
@@ -24,12 +18,12 @@ NUM_RE = re.compile(_NUM)
 
 def _clean(s: str) -> str:
     s = str(s)
-    s = s.replace("\u2212", "-").replace("\u2013", "-")             # unicode minus / en dash
+    s = s.replace("\u2212", "-").replace("\u2013", "-")             # unicode minus
     s = re.sub(r"\\[dt]?frac\{([^{}]+)\}\{([^{}]+)\}", r"\1/\2", s)  # LaTeX \frac{a}{b}
     s = re.sub(r"\\boxed\{([^{}]*)\}", r"\1", s)
     s = s.replace("$", "").replace("*", "").replace("\\", "")
-    s = s.replace(":", "/") if re.fullmatch(r"\s*\d+\s*:\s*\d+\s*", s) else s  # 3:4 used as fraction
-    # thousands separators: "1 220", "12 345 678" (regular, NBSP, thin spaces)
+    s = s.replace(":", "/") if re.fullmatch(r"\s*\d+\s*:\s*\d+\s*", s) else s  # ratio as fraction
+    # thousands separators
     s = re.sub(r"(?<=\d)[ \u00a0\u202f\u2009](?=\d{3}(?!\d)(?!\s*/))", "", s)
     return s.strip()
 
@@ -46,7 +40,7 @@ def _fmt_fraction(fr: Fraction) -> str:
 
 
 def normalize(raw) -> str | None:
-    """Convert a raw answer string to canonical form. Returns None if no number found."""
+    """Canonical form of a raw answer, or None without a number."""
     if raw is None:
         return None
     s = _clean(raw)
@@ -73,7 +67,7 @@ def normalize(raw) -> str | None:
 
 
 def extract_answer(text: str) -> str | None:
-    """Take the last 'Відповідь: ...' line; fall back to the last number in the text."""
+    """Answer of the last 'Відповідь:' line, else the last number."""
     if not text:
         return None
     hits = ANSWER_RE.findall(text)
@@ -93,16 +87,11 @@ def is_correct(pred, gold) -> bool:
 
 
 def majority_vote(answers, prefer=None) -> tuple[str | None, float]:
-    """Self-consistency vote over sampled answers.
-
-    Answers are normalized first, so "0,50" and "0.5" count as the same vote; None (no answer) never wins.
-    A tie goes to `prefer` (e.g. the greedy answer) when it is one of the tied answers, otherwise to the answer
-    seen first. Returns (answer, its share of all samples).
-    """
+    """Most common normalized answer (ties go to `prefer`) and its share."""
     votes = [a for a in (normalize(x) for x in answers) if a is not None]
     if not votes:
         return None, 0.0
-    counts = Counter(votes)  # insertion order = order first seen
+    counts = Counter(votes)  # first-seen order
     top = max(counts.values())
     tied = [a for a, c in counts.items() if c == top]
     preferred = normalize(prefer) if prefer is not None else None
@@ -111,7 +100,7 @@ def majority_vote(answers, prefer=None) -> tuple[str | None, float]:
 
 
 def parse_list(cell) -> list[str]:
-    """Parse a cell that holds several answers (e.g. typical_errors). Tries JSON, then separators."""
+    """Parse a cell that holds several answers, e.g. typical_errors."""
     if cell is None or (isinstance(cell, float) and cell != cell):
         return []
     if isinstance(cell, (list, tuple)):
@@ -125,7 +114,7 @@ def parse_list(cell) -> list[str]:
             items = re.split(r"[;|\n]", s)
     out = []
     for x in items:
-        if isinstance(x, dict):  # e.g. {"answer": "12", "misconception": "..."}
+        if isinstance(x, dict):
             key = next((k for k in ("answer", "wrong_answer", "value", "відповідь") if k in x), None)
             x = x.get(key) if key else next(iter(x.values()), None)
         n = normalize(x)

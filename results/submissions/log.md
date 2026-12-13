@@ -26,8 +26,8 @@ are byte-identical (md5) to the kernel outputs they came from.
 - **Val–public gaps of the final picks are within noise, and the ranking matches val.** SFT A: val 0.980, public 0.983
   (+0.3 pp, z ≈ 0.4). SC n=8: val 0.9525, public 0.936 (−1.6 pp, SE ≈ 0.013, z ≈ 1.2, p ≈ 0.21). On public SFT A is
   4.7 pp above SC n=8; on val it is 2.75 pp above (17 vs 6 discordant rows, McNemar p = 0.035).
-- **SFT A test predictions pass the pipeline sanity check** (`results/test_sanity_sft_A_teacher.md`, made by
-  `scripts/test_sanity.py`): no unparsed answers and no output cut at max_tokens (every output has a closed code block
+- **SFT A test predictions pass the pipeline sanity check** (`results/test_sanity_sft_A_teacher.md`):
+  no unparsed answers and no output cut at max_tokens (every output has a closed code block
   and a "Відповідь:" line; the longest is 790 characters), code-failure fallback 0.95% on test vs 0.25% on val (34 rows,
   model errors such as `Fraction(349, 0.5)`), and an answer-form mix close to train's. Its one form anomaly,
   fraction remainders in N-DIVREM (`Fraction(a, b) % b`, 14 of 135 test rows), is a model error val shows too (2 of 15).

@@ -1,17 +1,4 @@
-"""Local helpers around the Kaggle CLI: push notebooks, poll their status, collect outputs, version the shared dataset.
-
-Run on your machine from the repo root (not inside Kaggle notebooks):
-    python src/kaggle_utils.py download-data                 # competition data -> data/
-    python src/kaggle_utils.py dataset-create                # first upload of <user>/hw4-src
-    python src/kaggle_utils.py dataset-version -m "message"  # after changing src/, val_ids.json or train_data/
-    python src/kaggle_utils.py push hw4-01-baseline-gemma    # push + run on GPU T4 x2
-    python src/kaggle_utils.py wait hw4-01-baseline-gemma    # poll until the run finishes
-    python src/kaggle_utils.py collect hw4-01-baseline-gemma # download outputs, file them into results/
-
-Kernel names are folder names under kaggle/. Each holds kernel-metadata.json (code_file points to a notebook in
-notebooks/) and optionally params.json: values injected after the notebook's "parameters" cell at push time,
-so one notebook can back several kernels (e.g. one per model).
-"""
+"""Kaggle CLI helpers: push notebooks, collect outputs, version the dataset."""
 from __future__ import annotations
 
 import argparse
@@ -29,16 +16,16 @@ KAGGLE_DIR = ROOT / "kaggle"
 RESULTS_DIR = ROOT / "results"
 OUTPUTS_DIR = ROOT / "outputs"
 DATASET_META_DIR = KAGGLE_DIR / "hw4-src"
-TRAIN_DATA_DIR = ROOT / "train_data"  # generated training data shipped in the dataset (created when needed)
+TRAIN_DATA_DIR = ROOT / "train_data"
 
 COMPETITION = "ukrainian-school-math-slm-hw4-ucu-ai-2026"
-ACCELERATOR = "NvidiaTeslaT4"  # "GPU T4 x2" in the Kaggle UI
+ACCELERATOR = "NvidiaTeslaT4"  # GPU T4 x2
 FINISHED = {"complete", "error", "cancel_acknowledged"}
-MAX_COMMITTED_BYTES = 5 * 2**20  # raw outputs above 5 MB stay local (listed in results/raw/.gitignore)
+MAX_COMMITTED_BYTES = 5 * 2**20  # 5 MB
 
 
 def kaggle(*args: str) -> str:
-    """Run a Kaggle CLI command and return its stdout; raise with the CLI output if it fails."""
+    """Run a Kaggle CLI command and return its stdout."""
     proc = subprocess.run(["kaggle", *args], capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"kaggle {' '.join(args)} failed:\n{proc.stdout}{proc.stderr}")
@@ -60,10 +47,7 @@ def download_competition_data(dest: Path = ROOT / "data") -> list[Path]:
 
 # ---------------- shared dataset <user>/hw4-src ----------------
 def dataset_files() -> list[Path]:
-    """Everything that goes into the dataset, flat: src/*.py, results/val_ids.json, train_data/* files.
-
-    Each dataset version replaces the whole file set, so this list must always be complete.
-    """
+    """All files of the dataset: src/*.py, val_ids.json and train_data/*."""
     files = sorted((ROOT / "src").glob("*.py")) + [RESULTS_DIR / "val_ids.json"]
     if TRAIN_DATA_DIR.exists():
         files += sorted(p for p in TRAIN_DATA_DIR.iterdir() if p.is_file() and not p.name.startswith("."))
@@ -75,7 +59,7 @@ def dataset_files() -> list[Path]:
 
 
 def stage_dataset() -> Path:
-    """Copy the dataset files and dataset-metadata.json into a fresh temporary folder for upload."""
+    """Copy the dataset files and metadata into a temporary folder."""
     stage = Path(tempfile.mkdtemp(prefix="hw4-src-"))
     for f in [*dataset_files(), DATASET_META_DIR / "dataset-metadata.json"]:
         shutil.copy2(f, stage / f.name)
@@ -96,7 +80,7 @@ def create_dataset() -> str:
 
 
 def version_dataset(message: str) -> str:
-    """Upload a new version of the dataset; running notebooks keep the version they started with."""
+    """Upload a new version of the dataset."""
     return _upload_dataset("version", "-m", message)
 
 
@@ -115,10 +99,7 @@ def _has_tag(cell: dict, tag: str) -> bool:
 
 
 def render_notebook(nb: dict, params: dict, kernel: str) -> dict:
-    """Copy of `nb` with a cell assigning KERNEL and `params` right after the cell tagged "parameters".
-
-    A cell injected by an earlier render (tag "injected-parameters") is replaced, not stacked.
-    """
+    """Copy of `nb` with KERNEL and `params` injected after the parameters cell."""
     cells = [c for c in nb["cells"] if not _has_tag(c, "injected-parameters")]
     idx = next((i for i, c in enumerate(cells) if _has_tag(c, "parameters")), None)
     if idx is None:
@@ -131,7 +112,7 @@ def render_notebook(nb: dict, params: dict, kernel: str) -> dict:
 
 
 def stage_kernel(name: str) -> Path:
-    """Temporary push folder: the rendered notebook plus metadata whose code_file points to it."""
+    """Temporary push folder: the rendered notebook and its metadata."""
     meta = kernel_metadata(name)
     params_file = KAGGLE_DIR / name / "params.json"
     params = json.loads(params_file.read_text()) if params_file.exists() else {}
@@ -145,7 +126,7 @@ def stage_kernel(name: str) -> Path:
 
 def push_notebook(name: str, accelerator: str = ACCELERATOR, timeout_s: int | None = None,
                   no_run: bool = False) -> str:
-    """Push kernel `name` (its notebook rendered with params.json) as a new version and run it on `accelerator`."""
+    """Push kernel `name` as a new version and run it."""
     args = ["kernels", "push", "--accelerator", accelerator]
     if timeout_s:
         args += ["--timeout", str(timeout_s)]
@@ -188,18 +169,18 @@ def download_output(name: str, dest: Path | None = None, pattern: str | None = N
     return dest
 
 
-LOG_KEY = ("kernel", "run", "strategy", "normalization", "time")  # one evaluation line of results.jsonl
+LOG_KEY = ("kernel", "run", "strategy", "normalization", "time")
 
 
 def log_key(line: str) -> tuple:
-    """Identity of a results.jsonl line: kernel, run, strategy (or prompt), normalization and time."""
+    """Identity of a results.jsonl line."""
     record = json.loads(line)
     record.setdefault("strategy", record.get("prompt"))
     return tuple(record.get(k) for k in LOG_KEY)
 
 
 def append_new_lines(src: Path, dst: Path) -> int:
-    """Append the lines of `src` whose evaluation `dst` does not have yet (so filing a run twice is harmless)."""
+    """Append the lines of `src` that `dst` does not have yet."""
     existing = {log_key(line) for line in dst.read_text(encoding="utf-8").splitlines() if line.strip()} \
         if dst.exists() else set()
     new = []
@@ -213,7 +194,7 @@ def append_new_lines(src: Path, dst: Path) -> int:
 
 
 def ignore_large_files(folder: Path, max_bytes: int = MAX_COMMITTED_BYTES) -> list[str]:
-    """List files above max_bytes in folder/.gitignore (once each); return the newly ignored names."""
+    """Add files above max_bytes to folder/.gitignore; return the new names."""
     gitignore = folder / ".gitignore"
     ignored = set(gitignore.read_text().split()) if gitignore.exists() else set()
     new = sorted(f.name for f in folder.iterdir()
@@ -225,8 +206,7 @@ def ignore_large_files(folder: Path, max_bytes: int = MAX_COMMITTED_BYTES) -> li
 
 
 def file_outputs(out: Path, results_dir: Path = RESULTS_DIR, outputs_dir: Path = OUTPUTS_DIR) -> dict[str, int]:
-    """File a run's output folder: raw val/test CSVs -> results/raw/ (> 5 MB gitignored), submissions,
-    results.jsonl lines (new evaluations only), the executed notebook -> outputs/. Other files are ignored."""
+    """File a run's outputs into results/ and outputs/."""
     raw_dir, sub_dir = results_dir / "raw", results_dir / "submissions"
     for folder in (raw_dir, sub_dir, outputs_dir):
         folder.mkdir(parents=True, exist_ok=True)
@@ -235,7 +215,7 @@ def file_outputs(out: Path, results_dir: Path = RESULTS_DIR, outputs_dir: Path =
         shutil.copy2(f, raw_dir / f.name)
         copied["raw"] += 1
     copied["raw_gitignored"] = len(ignore_large_files(raw_dir))
-    for f in out.glob("executed_*.ipynb"):  # the run's notebook with outputs (see the notebooks' last cell)
+    for f in out.glob("executed_*.ipynb"):
         shutil.copy2(f, outputs_dir / f.name)
     for f in out.glob("submission_*.csv"):
         shutil.copy2(f, sub_dir / f.name)
@@ -251,7 +231,7 @@ def collect_run(name: str) -> dict[str, int]:
 
 
 def ingest_folder(folder: Path) -> dict[str, int]:
-    """File a run's outputs downloaded by hand (like collect), then delete the folder."""
+    """File outputs downloaded by hand, then delete the folder."""
     copied = file_outputs(folder)
     shutil.rmtree(folder)
     return copied

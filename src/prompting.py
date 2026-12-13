@@ -1,9 +1,4 @@
-"""Prompt texts and chat messages for every prompting strategy (shared by the notebooks).
-
-The prompts are instructions only: they contain no worked solutions. Few-shot examples come from train rows
-(never val): their statement, and a short solution rendered by code from the row's `steps` (intermediate values
-written by the dataset authors) and `answer` columns.
-"""
+"""Prompt texts and chat messages for every prompting strategy."""
 from __future__ import annotations
 
 import json
@@ -16,7 +11,7 @@ ANSWER_RULES = """Вимоги до відповіді:
 - Десятковий дріб пиши з крапкою (наприклад, 17.7).
 - Звичайний дріб пиши як a/b і скорочуй його (наприклад, 9/10)."""
 
-# (b) zero-shot CoT: the 01 baseline prompt, unchanged
+# (b) zero-shot CoT
 COT_UK_V1 = """Розв'яжи задачу з математики для 5 класу.
 Міркуй крок за кроком і ретельно перевіряй кожне обчислення: додавання та віднімання багатоцифрових чисел виконуй у стовпчик, уважно працюй з десятковими дробами, округленням і скороченням дробів.
 
@@ -28,7 +23,7 @@ COT_UK_V1 = """Розв'яжи задачу з математики для 5 к�
 
 Задача: {question}"""
 
-# (a) zero-shot direct answer
+# (a) direct answer
 DIRECT_UK_V1 = """Розв'яжи задачу з математики для 5 класу.
 Не пиши розв'язання і пояснень: дай лише відповідь одним рядком.
 
@@ -36,7 +31,7 @@ DIRECT_UK_V1 = """Розв'яжи задачу з математики для 5 
 
 Задача: {question}"""
 
-# (d) program of thought, (d2) short reasoning then the program; {form} is one of FORM_INSTRUCTIONS
+# (d) program-of-thought
 _TOOL_UK = """Розв'яжи задачу з математики для 5 класу за допомогою програми на Python.
 {plan}
 
@@ -55,9 +50,6 @@ _TOOL_UK = """Розв'яжи задачу з математики для 5 кл
 TOOL_UK_V1 = _TOOL_UK.format(plan="Одразу напиши програму, без пояснень.")
 TOOL_COT_UK_V1 = _TOOL_UK.format(plan="Спочатку коротко (2–4 речення) поясни, як розв'язати задачу, потім напиши програму.")
 
-# Answer form by the statement's number notation (answer_format.statement_form). On train it always matches the
-# gold form: comma decimals -> decimal answers; a/b in the statement -> fraction or integer answers; integers only ->
-# integer answers, except divisions like 926 : 1000 whose answers are fractions (463/500).
 FORM_INSTRUCTIONS = {
     "decimal": "В умові є десяткові дроби, тому відповідь — десятковий дріб з крапкою (або ціле число).",
     "fraction": "В умові є звичайні дроби, тому відповідь — скорочений звичайний дріб a/b або ціле число (наприклад, "
@@ -69,7 +61,6 @@ FORM_INSTRUCTIONS = {
 PROMPTS = {"cot_uk_v1": COT_UK_V1, "direct_uk_v1": DIRECT_UK_V1, "tool_uk_v1": TOOL_UK_V1,
            "tool_cot_uk_v1": TOOL_COT_UK_V1}
 
-# strategy -> prompt, whether it adds few-shot examples of the same skill, whether its code is executed
 STRATEGIES = {
     "direct": {"prompt": "direct_uk_v1", "shots": False, "tool": False},
     "cot": {"prompt": "cot_uk_v1", "shots": False, "tool": False},
@@ -80,7 +71,7 @@ STRATEGIES = {
 
 
 def render_solution(steps, answer) -> str:
-    """Few-shot solution text from a train row: its intermediate values (`steps`) and its answer."""
+    """Few-shot solution text from a train row's `steps` and answer."""
     values = json.loads(steps) if isinstance(steps, str) and steps.strip() else []
     lines = []
     if values:
@@ -91,7 +82,7 @@ def render_solution(steps, answer) -> str:
 
 
 def pick_few_shot(pool: pd.DataFrame, k: int = 3, seed: int = 42) -> dict[str, list[tuple[str, str]]]:
-    """skill -> k (statement, solution) pairs sampled from `pool`, which must not contain validation rows."""
+    """skill -> k (statement, solution) pairs from the non-val `pool`."""
     shots = {}
     for skill, rows in pool.groupby("skill"):
         picked = rows.sample(min(k, len(rows)), random_state=seed)
@@ -101,7 +92,7 @@ def pick_few_shot(pool: pd.DataFrame, k: int = 3, seed: int = 42) -> dict[str, l
 
 def build_messages(question: str, prompt_id: str = "cot_uk_v1", *, form: str = "integer",
                    shots=()) -> list[dict]:
-    """Chat messages: optional solved examples (user/assistant turns with the same prompt), then the question."""
+    """Chat messages: optional solved examples, then the question."""
     template = PROMPTS[prompt_id]
     form_text = FORM_INSTRUCTIONS[form]
     messages = []

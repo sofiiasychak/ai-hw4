@@ -1,9 +1,4 @@
-"""Build colab/bundle.zip for colab/03_teacher_colab.ipynb: the train part (no val rows) and the shared src modules.
-
-    python scripts/make_colab_bundle.py [--out colab/bundle.zip]
-
-The zip holds competition data, so it is gitignored: build it locally and upload it to Google Drive.
-"""
+"""Build colab/bundle.zip: the train part and the shared src modules."""
 import argparse
 import io
 import json
@@ -19,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "src"))
 from hw4_data import split_val  # noqa: E402
 
-# teacher.py and what it imports (answer_format imports error_analysis), plus llm_runtime.looks_garbled
 SRC_FILES = ["answer_utils.py", "answer_format.py", "error_analysis.py", "prompting.py", "tool_exec.py", "teacher.py",
              "llm_runtime.py"]
 
@@ -45,7 +39,7 @@ def build(out: Path) -> dict:
         csv = io.StringIO()
         tr_df.to_csv(csv, index=False)
         z.writestr("train_part.csv", csv.getvalue())
-        z.writestr("val_ids.json", json.dumps(val_ids))  # ids only: the notebook asserts none is in train_part.csv
+        z.writestr("val_ids.json", json.dumps(val_ids))
         for name in SRC_FILES:
             z.write(ROOT / "src" / name, f"src/{name}")
         z.writestr("BUNDLE.json", json.dumps(info, indent=1))
