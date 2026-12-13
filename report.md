@@ -21,7 +21,7 @@ Table A1 shows the results. Step-by-step solving is important: direct answers ga
 
 Python programs helped Gemma (89.2%, its best result) but made MamayLM worse (81.2%). The error analysis shows the cause: MamayLM added rounding to its programs when the problem did not ask for rounding. Solved examples in the prompt also made MamayLM worse (70.0%), but Gemma used them well (82.2%).
 
-**Model errors.** The normal MamayLM model (86.0%) made most errors in calculation, not in reasoning. The weakest skills were addition of large numbers (44%), subtraction of decimals (50%), rounding (50%) and divisibility rules (63%). About 29% of wrong answers were typical errors from the dataset. For example, the model read the digits after the decimal point as a whole number, or it cut digits instead of rounding. I did three things against these errors. I let Python do the calculation. I used a vote of several solutions. I also wrote the answer in the same form as the problem (decimal or fraction). This step does not solve the problem; it only changes the form. It fixed 3 answers (+0.75 percentage points).
+**Model errors.** The normal MamayLM model (86.0%) made most errors in calculation, not in reasoning. The weakest skills were addition of large numbers (44%), subtraction of decimals(50%), rounding (50%) and divisibility rules (63%). About 29% of wrong answers were typical errors from the dataset. For example, the model read the digits after the decimal point as a whole number, or it cut digits instead of rounding. I did three things against these errors. I let Python do the calculation. I used a vote of several solutions. I also wrote the answer in the same form as the problem (decimal or fraction). This step does not solve the problem; it only changes the form. It fixed 3 answers (+0.75 percentage points).
 
 ## Fine-tuning
 
@@ -29,7 +29,7 @@ I made the training data with a larger teacher model, Qwen3-4B. The rules let me
 
 I checked each solution automatically. I ran the program, and its answer had to be equal to the correct answer. The solution also had to contain the intermediate values from the dataset, use Ukrainian text, and not round without a reason. 2,372 of 6,324 solutions passed all checks. I trained the first model (SFT A) on 2,003 examples for 1,074 problems. Of these, 1,449 examples passed all checks, and 554 examples had the correct answer but did not show all intermediate values.
 
-I trained MamayLM with LoRA. LoRA trains a small set of extra weights and does not change the base model. I used the Unsloth library with a 4-bit base model. The main settings were: rank 16, alpha 32, learning rate 0.0002, 2 epochs and a batch of 16 examples. Training took 86 minutes on a T4 GPU (`images/sft_loss.png`).
+I trained MamayLM model with LoRA. LoRA trains a small set of extra weights and does not change the base model. I used the Unsloth library with a 4-bit base model. The main settings were: rank 16, alpha 32, learning rate 0.0002, 2 epochs and a batch of 16 examples. Training took 86 minutes on a T4 GPU (`images/sft_loss.png`).
 
 The trained model got **98.0%** on the validation set. The best prompt without training got 95.2%, and the test shows that this difference is real (p = 0.035). Before training, the same model with the same prompt got only 81.2%. The model is public on Hugging Face: [ssychak/mamaylm-4b-ukr-math5-lora](https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora).
 
@@ -37,7 +37,7 @@ The trained model got **98.0%** on the validation set. The best prompt without t
 
 My bonus is distillation from Qwen3 into MamayLM: the large model taught the small model. With the same prompt, accuracy increased by 16.8 percentage points.
 
-I also tested the effect of the data. I trained a second model (SFT B) with the same settings, but only on the 1,449 examples that passed all checks. This model got **99.75%** on the validation set, against 98.0% for SFT A (p = 0.039). Thus, the quality of the data was more important than the quantity. I tested SFT B only on the validation set, not on Kaggle.
+I also tested the effect of the data. I trained a second model(SFT B) with the same settings, but only on the 1,449 examples that passed all checks. This model got **99.75%** on the validation set, against 98.0% for SFT A (p = 0.039). Thus, the quality of the data was more important than the quantity. I tested SFT B only on the validation set, not on Kaggle.
 
 ## What worked and what did not
 
