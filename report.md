@@ -5,73 +5,80 @@ course: Artificial Intelligence · UCU
 date: 2026-12-13
 ---
 
-## Setup
+## Task and setup
 
-The task is to make a 4B model (Gemma-3-4B-it or MamayLM-Gemma-3-4B-IT) solve Ukrainian grade-5 math problems (29 skills; 1,526 train, 3,561 test rows; metric: exact-match accuracy on the canonical answer form). All comparisons use **one fixed validation split of 400 train rows** (stratified by skill, seed 42, `results/val_ids.json`); the remaining 1,126 rows ("train part") are the only source of few-shot examples and training data. With n = 400 the 95% interval is about ±3 pp, so paired methods are compared with a McNemar test. Hardware: Kaggle 2×T4. vLLM refuses float16 for Gemma 3 and T4 has no bfloat16, so inference ran in **float32 with tensor parallelism 2** and FlexAttention. All answers pass through one normalizer (`src/answer_utils.py`) that writes integers, dot decimals and reduced fractions.
+The task is to make a small language model solve Ukrainian math problems for grade 5. Only two models can give the answers: Gemma-3-4B and MamayLM. MamayLM is Gemma-3-4B with more training on Ukrainian text. The data has 1,526 training problems and 3,561 test problems in 29 skills. The metric is accuracy: the share of problems with an exactly correct answer.
 
-## Inference and prompting
+I kept 400 training problems as a fixed validation set. I used this set for all comparisons. I did not use it for examples or for training. The other 1,126 problems are the "train part". With 400 problems, the uncertainty is about ±3 percentage points. Thus, to compare two methods, I used a paired statistical test (McNemar) on the same problems.
 
-Both models were evaluated on the same split with five greedy strategies: *direct* (answer only), *CoT* (Ukrainian step-by-step prompt ending in `Відповідь: X`), *few-shot* (3 train-part examples of the same skill), *tool* (the model writes Python, which we execute in a sandbox with `Decimal`/`Fraction` and `ROUND_HALF_UP`) and *tool_cot* (short reasoning, then code). Self-consistency (n = 8, T = 0.7, top-p 0.95, majority vote, ties → greedy) was run on MamayLM CoT (Table A1).
+I ran all models on Kaggle with two T4 GPUs. Gemma 3 does not work in 16-bit precision on this GPU. Thus, I used 32-bit precision and split the model between the two GPUs. One function writes every answer in the correct form: an integer, a decimal with a dot, or a reduced fraction.
 
-- Reasoning matters: direct gives 64–70%, CoT 85–87%. On CoT the two models are tied (McNemar p = 0.43).
-- **Self-consistency is the best prompting method: MamayLM 86.8% → 95.2%.** A single sample at T = 0.7 is worse than greedy (82.8%), but voting over 8 diverse samples gains 8.4 pp.
-- Tool use helps Gemma (84.8% → 89.2% with tool_cot, the best greedy result) but hurts MamayLM (81.2%). The error analysis (`results/tool_error_analysis.md`) shows why: MamayLM added rounding code to problems that never ask for rounding (58 of its 89 *tool* errors). Few-shot also broke MamayLM (70.0%) while Gemma used it well (82.2%).
+## Prompting
 
-**Errors.** The baseline (MamayLM CoT, 86.0%) fails on *computation*, not reasoning: the worst skills are multi-digit addition (44%), decimal subtraction (50%), rounding (50%) and divisibility tests (63%). 29% of wrong answers equal a dataset *typical error*, mostly digits after the decimal point read as a whole number and digits cut off instead of rounded. What we did: moved arithmetic to Python (tool use, then SFT), voted over samples, and added an answer-form normalization by the statement's notation (decimal vs common fraction; a rule fitted on the train part that never computes the answer), which fixed 3 form errors (+0.75 pp). A per-skill form rule changed nothing and was dropped.
+I tested five prompts on both models. In "direct", the model gives only the answer. In "CoT" (chain of thought), the model solves step by step and then writes "Відповідь: X". In "few-shot", the prompt also has three solved examples of the same skill. In "tool", the model writes a short Python program, and I run it to get the answer. In "tool_cot", the model first explains the solution and then writes the program. I also tested self-consistency on MamayLM: the model writes 8 different solutions, and the most frequent answer wins.
+
+Table A1 shows the results. Step-by-step solving is important: direct answers gave 64–70%, and CoT gave 85–87%. With CoT, the two models are almost equal. Self-consistency gave the best result without training: MamayLM increased from 86.8% to 95.2%. One random solution is worse than the normal answer (82.8%), but a vote of 8 solutions is much better.
+
+Python programs helped Gemma (89.2%, its best result) but made MamayLM worse (81.2%). The error analysis shows the cause: MamayLM added rounding to its programs when the problem did not ask for rounding. Solved examples in the prompt also made MamayLM worse (70.0%), but Gemma used them well (82.2%).
+
+**Model errors.** The normal MamayLM model (86.0%) made most errors in calculation, not in reasoning. The weakest skills were addition of large numbers (44%), subtraction of decimals (50%), rounding (50%) and divisibility rules (63%). About 29% of wrong answers were typical errors from the dataset. For example, the model read the digits after the decimal point as a whole number, or it cut digits instead of rounding. I did three things against these errors. I let Python do the calculation. I used a vote of several solutions. I also wrote the answer in the same form as the problem (decimal or fraction). This step does not solve the problem; it only changes the form. It fixed 3 answers (+0.75 percentage points).
 
 ## Fine-tuning
 
-**Data: distillation from Qwen3-4B** (teacher only, thinking disabled; vLLM on a Colab T4). For every train-part problem the teacher wrote 4 solutions in the *tool_cot* format, with exactly the student's inference prompt. Problems without a verified solution got a second pass with the dataset `hints` in the teacher prompt only (hints never enter the training text). **Verification**: the program is executed in the sandbox and must return the gold answer, the `Відповідь` line must equal gold, every `steps` value must appear in the solution, plus checks for Ukrainian text, length, no `round()`, no needless rounding, and that the answer is computed from the statement numbers. Of 6,324 samples, 2,372 passed; the teacher's first sample was correct for 91.5% of problems (`results/teacher_stats.md`). **SFT A** uses 2,003 examples for 1,074 of 1,126 problems: 1,449 fully verified plus 554 with a correct executed answer that failed only the `steps` check.
+I made the training data with a larger teacher model, Qwen3-4B. The rules let me use Qwen3 only as a teacher, not for test answers. The teacher solved each of the 1,126 train-part problems 4 times. Each solution had a short explanation, a Python program and the answer. When the teacher found no correct solution, it tried again with the hints from the dataset. The hints did not go into the training data.
 
-**Method**: LoRA SFT of **MamayLM** with Unsloth (4-bit base, QLoRA), r = 16, alpha = 32, dropout 0, all attention and MLP projections, lr 2e-4 (cosine, 3% warmup), **2 epochs**, effective batch 16, max length 1,024, loss on responses only, 5% held out for loss (238 steps, 86 min on T4; `images/sft_loss.png`).
+I checked each solution automatically. I ran the program, and its answer had to be equal to the correct answer. The solution also had to contain the intermediate values from the dataset, use Ukrainian text, and not round without a reason. 2,372 of 6,324 solutions passed all checks. I trained the first model (SFT A) on 2,003 examples for 1,074 problems. Of these, 1,449 examples passed all checks, and 554 examples had the correct answer but did not show all intermediate values.
 
-**Result: 98.0% on validation (tool_cot, greedy) vs 95.2% for the best prompt** (SC n = 8; McNemar 17 vs 6, p = 0.035) and vs 81.2% for the same model and format before training. The adapter is public: [ssychak/mamaylm-4b-ukr-math5-lora](https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora).
+I trained MamayLM with LoRA. LoRA trains a small set of extra weights and does not change the base model. I used the Unsloth library with a 4-bit base model. The main settings were: rank 16, alpha 32, learning rate 0.0002, 2 epochs and a batch of 16 examples. Training took 86 minutes on a T4 GPU (`images/sft_loss.png`).
+
+The trained model got **98.0%** on the validation set. The best prompt without training got 95.2%, and the test shows that this difference is real (p = 0.035). Before training, the same model with the same prompt got only 81.2%. The model is public on Hugging Face: [ssychak/mamaylm-4b-ukr-math5-lora](https://huggingface.co/ssychak/mamaylm-4b-ukr-math5-lora).
 
 ## Bonus
 
-1. **Distillation from Qwen3 into MamayLM** (above): +16.8 pp in the same format.
-2. **Data ablation.** SFT B uses the same notebook and hyperparameters but only the 1,449 fully verified examples. It reaches **99.75% on validation vs 98.0% for SFT A** (8 vs 1 discordant, p = 0.039): solutions with a correct answer but incomplete steps slightly hurt, so data quality mattered more than quantity. SFT B was evaluated on validation only (no test run).
+My bonus is distillation from Qwen3 into MamayLM: the large model taught the small model. With the same prompt, accuracy increased by 16.8 percentage points.
 
-## What worked, what did not
+I also tested the effect of the data. I trained a second model (SFT B) with the same settings, but only on the 1,449 examples that passed all checks. This model got **99.75%** on the validation set, against 98.0% for SFT A (p = 0.039). Thus, the quality of the data was more important than the quantity. I tested SFT B only on the validation set, not on Kaggle.
 
-The largest gain came from **fine-tuning on verified teacher solutions** (81.2% → 98.0% in the tool format; +11 pp over the CoT baseline); among inference methods, self-consistency (+8.4 pp). It works because the model reasons well but computes badly: Python does the exact arithmetic and SFT teaches the model to write correct code. Did not work: tool use and few-shot for MamayLM, the per-skill form rule, a larger vLLM batch (64 sequences: same accuracy, slower), and float16 inference for Gemma 3.
+## What worked and what did not
 
-## Final model and submissions
+Training on the checked teacher solutions gave the largest increase: from 81.2% to 98.0%. Without training, the vote of 8 solutions gave the largest increase (+8.5 percentage points). The reason is clear. The model can reason, but it makes calculation errors. Python calculates without errors, and the training teaches the model to write correct programs. Some methods did not work: Python programs and solved examples for MamayLM, a form rule per skill, a larger batch in the inference engine (same accuracy, but slower), and 16-bit precision for Gemma 3.
 
-Both final Kaggle selections were chosen on validation: **SFT A, tool_cot greedy** (val 98.0%; public 0.983, private **0.974**) and **MamayLM CoT + SC n = 8** (val 95.2%; public 0.936, private 0.940). The baseline submission (MamayLM CoT greedy) scored 0.827 public. The private ranking agrees with validation.
+## Final submissions
+
+I selected the two final submissions with the validation set, not with the public leaderboard. The first is SFT A with Python programs (validation 98.0%, public 0.983, private **0.974**). The second is MamayLM with a vote of 8 solutions (validation 95.2%, public 0.936, private 0.940). The first simple submission got 0.827 on the public leaderboard. The private results agree with the validation results.
 
 ## Appendix
 
-### A1. Validation accuracy, % (400 rows, statement normalization)
+### A1. Validation accuracy, % (400 problems)
 
-| strategy | Gemma-3-4B | MamayLM |
+| prompt or model | Gemma-3-4B | MamayLM |
 |---|---|---|
 | direct | 64.5 | 69.8 |
 | CoT | 84.8 | 86.8 |
 | few-shot CoT | 82.2 | 70.0 |
 | tool | 86.8 | 77.8 |
 | tool_cot | **89.2** | 81.2 |
-| CoT + SC n = 1 / 4 / 8 | — | 82.8 / 93.5 / **95.2** |
+| CoT, vote of 1 / 4 / 8 solutions | — | 82.8 / 93.5 / **95.2** |
 | SFT A (tool_cot) | — | **98.0** |
 | SFT A (CoT prompt) | — | 91.8 |
-| SFT B, verified only (tool_cot) | — | **99.75** |
+| SFT B, checked examples only (tool_cot) | — | **99.75** |
 
 ### A2. Teacher data
 
-| | problems | samples | verified |
+| | problems | solutions | passed all checks |
 |---|---|---|---|
-| pass 1 (no hints) | 1,126 | 4,504 | 2,081 |
-| pass 2 (hints) | 455 | 1,820 | 291 |
-| SFT A / SFT B examples | 1,074 / 792 | 2,003 / 1,449 | |
+| attempt 1 (no hints) | 1,126 | 4,504 | 2,081 |
+| attempt 2 (with hints) | 455 | 1,820 | 291 |
+| training examples, SFT A / SFT B | 1,074 / 792 | 2,003 / 1,449 | |
 
 ### A3. Figures
 
-![Per-skill accuracy, CoT vs best strategy](images/per_skill.png)
+![Accuracy per skill, CoT and the best prompt](images/per_skill.png)
 
-![SFT A training and held-out loss](images/sft_loss.png)
+![SFT A training loss](images/sft_loss.png)
 
-### A4. Repository and reproduction
+### A4. Repository and how to run
 
-`src/` shared code (normalizer, prompts, sandbox, vLLM runtime, teacher checks, SFT), `notebooks/` Kaggle notebooks run in order 01 → 02 → 04 → 04b → 05 (`notebooks/executed/` keeps outputs), `colab/03_teacher_colab.ipynb` teacher data, `kaggle/` kernel settings, `results/` logs (`results.jsonl`) and tables, `scripts/` report builders, `tests/` pytest. Kaggle: GPU T4 ×2, internet on, competition data and the `hw4-src` dataset attached; the Gemma weights come from Kaggle Models.
+The folder `src/` has the shared code. The folder `notebooks/` has the Kaggle notebooks. Run them in this order: 01, 02, 04, 04b, 05. The folder `notebooks/executed/` has the executed runs of 02, 04b and 05. The file `colab/03_teacher_colab.ipynb` makes the teacher data. The folder `results/` has all logs and tables, `scripts/` makes the tables, and `tests/` has the tests. On Kaggle, use GPU T4 ×2, turn on the internet, and attach the competition data and the `hw4-src` dataset.
 
-**Data and acknowledgements.** Kmit Math 5 (CC BY 4.0) via the course competition; teacher Qwen3-4B (Apache 2.0); Gemma terms apply to the adapter. Libraries: vLLM, Unsloth, TRL, PEFT, transformers. Claude Code was used as a coding assistant; all experiments, data checks and decisions are documented in `results/`.
+**Data and thanks.** The dataset is Kmit Math 5 (CC BY 4.0). The teacher is Qwen3-4B (Apache 2.0). The Gemma terms apply to the adapter. I used vLLM, Unsloth, TRL, PEFT and transformers. I used Claude Code as a coding assistant. All experiments, data checks and decisions are in `results/`.
